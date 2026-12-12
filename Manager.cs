@@ -1,0 +1,195 @@
+﻿using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Threading;
+using System.Diagnostics;
+using System.Management;
+using System.Runtime.InteropServices;
+using System.Xml.Serialization;
+using System.Text.RegularExpressions;
+using System.Globalization;
+using System.Windows.Markup;
+
+public class Quota {
+ public bool Automatic;
+ public string Label="Основной";
+ public int Left=-1;
+ public DateTime Reset, Updated;
+ public bool Expired {get{return Reset!=default(DateTime)&&Reset<=DateTime.Now;}}
+ public int Value {get{return Expired?-1:Left;}}
+ public string Time(){
+  if(Reset==default(DateTime))return "Сброс не указан";
+  if(Expired)return "Срок прошёл · проверьте остаток";
+  var t=TimeSpan.FromMinutes(Math.Max(1,Math.Ceiling((Reset-DateTime.Now).TotalMinutes)));
+  return Reset.ToString("dd.MM в HH:mm")+"   ·   "+(t.TotalDays>=1?t.Days+" д ":"")+(t.TotalHours>=1?t.Hours+" ч ":"")+(int)Math.Ceiling(t.TotalMinutes%60)+" мин";
+ }
+ public static string Parse(string s,out string when){
+  when="";
+  var m=Regex.Match(s,@"(?<![\d.,])(\d{1,3})\s*%");
+  if(!m.Success||Regex.Matches(s,"%").Count!=1||int.Parse(m.Groups[1].Value)>100)throw new Exception("Вставьте один лимит с целым процентом, например «Осталось 35%».");
+  int p=int.Parse(m.Groups[1].Value);
+  if(Regex.IsMatch(s,@"used|consumed|использовано|израсходовано|потрачено",RegexOptions.IgnoreCase))p=100-p;
+  var r=Regex.Match(s,@"(?:через|\bin\b)\s*(?=\d)(?:(\d{1,3})\s*(?:h|ч)\w*\s*)?(?:(\d{1,2})\s*(?:m|м))?",RegexOptions.IgnoreCase);
+  if(r.Groups[1].Success||r.Groups[2].Success)when=DateTime.Now.AddHours(int.Parse("0"+r.Groups[1].Value)).AddMinutes(int.Parse("0"+r.Groups[2].Value)).ToString("dd.MM.yyyy HH:mm");
+  else {
+   var v=Regex.Match(s,@"(?<!\d)(?:(\d{1,2}\.\d{1,2}(?:\.\d{4})?)[ ,]*(?:в )?)?([0-2]?\d:[0-5]\d)(\s*[ap]m)?",RegexOptions.IgnoreCase);
+   if(v.Success && (v.Groups[1].Success||!Regex.IsMatch(s,@"завтра|tomorrow|utc|gmt|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|янв|фев|мар|апр|мая|июн|июл|авг|сен|окт|ноя|дек)",RegexOptions.IgnoreCase)))when=(v.Groups[1].Value+" "+v.Groups[2].Value+v.Groups[3].Value).Trim();
+  }
+  return p.ToString();
+ }
+ public static DateTime Read(string s){
+  if(String.IsNullOrWhiteSpace(s))return default(DateTime);
+  DateTime d;
+  if(!DateTime.TryParseExact(s.Trim().ToUpperInvariant(),new[]{"H:mm","h:mm tt","d.M H:mm","d.M.yyyy H:mm","d.M h:mm tt","d.M.yyyy h:mm tt"},CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out d))throw new Exception("Введите время 19:30 или дату и время 25.12.2026 19:30.");
+  if(d<=DateTime.Now && !s.Contains("."))d=d.AddDays(1);
+  if(d<=DateTime.Now)throw new Exception("Укажите будущую дату сброса или очистите поле.");
+  return d;
+ }
+}
+public class Account {
+ public string Id=Guid.NewGuid().ToString("N"),Name="",Plan="";
+ public bool Desktop;
+ [XmlIgnore] public string Login="Не проверен",DetectedPlan="",Masked="";
+ public string Tariff {get{return String.IsNullOrEmpty(DetectedPlan)?Plan:DetectedPlan;}}
+ public int DesktopPid;
+ public long ProcessTicks;
+ public DateTime Opened;
+ public List<Quota> Limits=new List<Quota>();
+ public int Remaining {get{return Limits.Count==0?-1:Limits.Min(q=>q.Value==0?-2:q.Value);}}
+}
+public partial class Manager:Window {
+ static string root=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Data");
+ static string file=Path.Combine(root,"accounts.xml");
+ static XmlSerializer xml=new XmlSerializer(typeof(List<Account>));
+ List<Account> accounts=new List<Account>();
+ StackPanel rows=new StackPanel();
+ bool hot,editing;
+ string active="";
+ void Save(){
+  using(var f=File.Create(file+".tmp"))xml.Serialize(f,accounts);
+  if(File.Exists(file))File.Replace(file+".tmp",file,file+".bak");else File.Move(file+".tmp",file);
+ }
+ [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
+ [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")]static extern bool ShowWindowAsync(IntPtr h,int n);
+ [DllImport("user32.dll")]static extern bool IsIconic(IntPtr h);
+ Account Previous(){
+  return accounts.Where(a=>a.Desktop&&a.Id!=active&&a.Opened!=default(DateTime)).OrderByDescending(a=>a.Opened).FirstOrDefault();
+ }
+ void Back(){
+  var prev=Previous();
+  if(prev!=null)Open(prev);else notice.Text="Сначала откройте два разных профиля";
+ }
+ Account Next(string exclude=null){
+  return accounts.Where(a=>a.Id!=(exclude??active)&&a.Login!="Нужен вход"&&a.Remaining!=-2).OrderBy(a=>Rank(a)).ThenByDescending(a=>a.Remaining).ThenBy(a=>a.Opened).FirstOrDefault();
+ }
+ void Switch(){
+  var a=Next();if(a!=null)Open(a);else{WindowState=WindowState.Normal;Activate();MessageBox.Show(this,"Добавьте другой аккаунт или обновите остатки.","GPT Manager");}
+ }
+ public Manager(){
+  Directory.CreateDirectory(root);
+  if(File.Exists(file))using(var f=File.OpenRead(file))accounts=(List<Account>)xml.Deserialize(f);
+  var last=accounts.Where(a=>a.Desktop).OrderByDescending(a=>a.Opened).FirstOrDefault();
+  if(last!=null)active=last.Id;
+  LoadPreferences();Layout();
+  SourceInitialized+=delegate{
+   var src=HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
+   hot=RegisterHotKey(src.Handle,1,0x4003,0x47);
+   src.AddHook(Hook);StartTray();Draw();StartMonitor();
+  };
+  var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(15)};
+  timer.Tick+=delegate{if(!editing)RefreshTimes();};timer.Start();
+ }
+ IntPtr Hook(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled){
+  if(msg==0x312&&!editing){handled=true;try{Switch();}catch(Exception e){MessageBox.Show(e.Message);}}return IntPtr.Zero;
+ }
+ class Dialog:Window{
+  public StackPanel body=new StackPanel();
+  public Dialog(Manager owner,string title){
+   Theme(this);Icon=owner.Icon;
+   Title=title;Owner=owner;WindowStartupLocation=WindowStartupLocation.CenterOwner;Width=520;SizeToContent=SizeToContent.Height;MaxHeight=SystemParameters.WorkArea.Height;Background=B(bg);FontFamily=owner.FontFamily;
+   body.Margin=new Thickness(28);body.Children.Add(T(title,23,ink,true));Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+  }
+  public TextBox Field(string label,string value){
+   var t=T(label,14,muted);t.Margin=new Thickness(0,16,0,8);body.Children.Add(t);
+   var f=new TextBox{Text=value,FontSize=16,Foreground=B(ink),CaretBrush=B(ivory),Background=B(panel),BorderBrush=B(line),Padding=new Thickness(12,9,12,9),MaxLength=100};
+   f.Template=(ControlTemplate)XamlReader.Parse(@"<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='TextBox'>
+     <Border CornerRadius='8' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1'>
+       <ScrollViewer Name='PART_ContentHost'/>
+     </Border>
+     <ControlTemplate.Triggers><Trigger Property='IsKeyboardFocused' Value='True'><Setter Property='BorderBrush' Value='#F1C16D'/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate>");
+   if(body.Children.Count==2)Loaded+=delegate{f.Focus();};
+   body.Children.Add(f);return f;
+  }
+  public void Run(Action save,Action delete,string ok){
+   var del=Btn("Убрать",()=>{if(MessageBox.Show(this,"Убрать запись из списка? Локальные данные ChatGPT сохранятся.","Подтверждение",MessageBoxButton.YesNo)==MessageBoxResult.Yes){delete();Close();}},false,red);
+   del.Visibility=delete==null?Visibility.Hidden:Visibility.Visible;del.HorizontalAlignment=HorizontalAlignment.Left;
+   var cancel=Btn("Отмена",Close);cancel.IsCancel=true;
+   var commit=Btn(ok,()=>{save();Close();},true);commit.IsDefault=true;
+   var buttons=Row(del,cancel,commit);buttons.Margin=new Thickness(0,23,0,0);body.Children.Add(buttons);
+   var app=(Manager)Owner;app.editing=true;try{ShowDialog();}finally{app.editing=false;app.Draw();}
+  }
+ }
+ void Edit(Account a){
+  Account created=null;
+  var d=new Dialog(this,a==null?"Добавить аккаунт":"Изменить аккаунт");
+  var name=d.Field("Как назвать аккаунт?",a==null?"":a.Name);
+  var plan=d.Field("Тариф или рабочее пространство",a==null?"":a.Plan);
+  var hint=T(a==null?"Войдите в ChatGPT для Windows в новом профиле.":"Имя и тариф изменятся только в GPT Manager.",13,muted);hint.Margin=new Thickness(0,15,0,0);d.body.Children.Add(hint);
+  d.Run(()=>{
+   var s=name.Text.Trim();if(s.Length==0||accounts.Any(x=>x!=a&&String.Equals(x.Name,s,StringComparison.OrdinalIgnoreCase)))throw new Exception("Укажите уникальное имя профиля.");
+   var item=a??new Account();item.Name=s;item.Plan=plan.Text.Trim()==""?"Тариф не указан":plan.Text.Trim();
+   if(a==null){accounts.Add(item);created=item;}Save();
+
+  },a==null?null:(Action)(()=>{accounts.Remove(a);Save();}),a==null?"Создать и войти":"Сохранить");
+  if(created!=null)Open(created);
+ }
+ void Limit(Account a,Quota q){
+  var d=new Dialog(this,"Лимит · "+a.Name);
+  var label=d.Field("Модель или период",q==null?"Основной":q.Label);
+  var left=d.Field("Осталось, %   ·   оставьте пустым, если неизвестно",q==null||q.Value<0?"":q.Value.ToString());
+  var reset=d.Field("Местное время сброса   ·   19:30 или 25.12.2026 19:30",q==null||q.Expired||q.Reset==default(DateTime)?"":q.Reset.ToString("dd.MM.yyyy HH:mm"));
+  var quick=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(-8,12,0,8)};
+  foreach(int hours in new[]{1,3,5,24})quick.Children.Add(Btn("+"+hours+" ч",()=>reset.Text=DateTime.Now.AddHours(hours).ToString("dd.MM.yyyy HH:mm")));
+  quick.Children.Add(Btn("Очистить",()=>reset.Clear()));d.body.Children.Add(quick);
+  var paste=Btn("Вставить из буфера",()=>{
+   string time;left.Text=Quota.Parse(Clipboard.GetText(),out time);reset.Text=time;
+   MessageBox.Show(d,"Проверьте остаток и время перед сохранением. Процент без подписи считается остатком."+(time==""?" Время не распознано. Введите его вручную.":""),"Импорт");
+  });paste.HorizontalAlignment=HorizontalAlignment.Left;paste.Margin=new Thickness(0,15,0,8);d.body.Children.Add(paste);
+  var hint=T("Скопируйте один лимит из настроек ChatGPT, например «Осталось 35%. Сброс через 2 ч 15 мин». Если сегодня это время уже прошло, сброс назначится на завтра.",13,muted);hint.TextWrapping=TextWrapping.Wrap;d.body.Children.Add(hint);
+  d.Run(()=>{
+   int n=-1;if(left.Text.Trim()!=""&&(!int.TryParse(left.Text.Trim().TrimEnd('%'),out n)||n<0||n>100))throw new Exception("Остаток — целое число от 0 до 100.");
+   var date=Quota.Read(reset.Text);var s=label.Text.Trim();
+   if(s==""||a.Limits.Any(x=>x!=q&&String.Equals(x.Label,s,StringComparison.OrdinalIgnoreCase)))throw new Exception("Введите уникальное название лимита.");
+   var item=q??new Quota();item.Label=s;item.Left=n;item.Reset=date;item.Updated=DateTime.Now;if(q==null)a.Limits.Add(item);Save();
+  },q==null?null:(Action)(()=>{a.Limits.Remove(q);Save();}),"Сохранить");
+ }
+ static void Check(bool ok){if(!ok)throw new Exception("Test failed");}
+ void Test(){
+  string t;Check(Quota.Parse("Использовано 32% сброс через 2 ч 15 мин",out t)=="68"&&Math.Abs((Quota.Read(t)-DateTime.Now).TotalMinutes-135)<1.1);
+  Check(Quota.Parse("40% left resets 9:30 PM",out t)=="40"&&Quota.Read(t).Hour==21);
+  Check(Quota.Parse("Осталось 5%. Сброс в 19:30",out t)=="5"&&Quota.Read(t).Hour==19);
+  bool rejected=false;try{Quota.Parse("10% 22%",out t);}catch{rejected=true;}Check(rejected);
+  var a=new Account{Name="Личный",Plan="Plus"};var b=new Account{Name="Рабочий",Plan="Business"};accounts.Add(a);accounts.Add(b);
+  var q=new Quota{Left=70,Reset=DateTime.Now.AddHours(3)};a.Limits.Add(q);Check(Next()==a);q.Left=0;Check(Next()==b);active=b.Id;Check(Next()==null);Check(Next(a.Id)==b);q.Reset=DateTime.Now.AddMinutes(-1);Check(Next()==a&&q.Value==-1);
+  Save();Save();Check(new Manager().accounts[0].Limits[0].Left==0);
+  Draw();Measure(new Size(920,740));Arrange(new Rect(0,0,920,740));UpdateLayout();
+ }
+ [STAThread] public static int Main(string[] args){
+  bool test=args.Contains("--test");
+  try{
+   if(test){root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());file=Path.Combine(root,"test.xml");var app=new Manager();app.Test();app.TestDesktop().GetAwaiter().GetResult();if(args.Contains("--preview"))app.Preview();if(args.Contains("--windows"))TestWindows();return 0;}
+   using(var mutex=new System.Threading.Mutex(false,"Local\\GptManagerDesktop")){
+    if(!mutex.WaitOne(0)){foreach(var p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName))if(p.MainWindowHandle!=IntPtr.Zero){ShowWindowAsync(p.MainWindowHandle,9);SetForegroundWindow(p.MainWindowHandle);}return 0;}
+    new Application().Run(new Manager());
+   }
+   return 0;
+  }catch(Exception e){if(test)Console.Error.WriteLine(e);else MessageBox.Show(e.Message,"GPT Manager");return 1;}
+ }
+}

@@ -1,0 +1,11 @@
+/Data/
+*.exe
+*.zip
+*.log
+*.pdb
+/.vs/
+/bin/
+/obj/
+/Screenshot_137.png
+/publish-local/
+/release-local/
