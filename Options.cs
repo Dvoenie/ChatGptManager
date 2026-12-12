@@ -13,7 +13,7 @@ public partial class Manager {
     readonly DispatcherTimer monitor=new DispatcherTimer();
     int Interval=60, strategy;
     static readonly int[] periods={30,60,120,300};
-    static readonly string[] strategies={"Больше остаток","По кругу","Ближайший сброс","Приоритет списка"};
+    static readonly string[] strategies={"Больше остатка","По кругу","Ближайший сброс","Приоритет списка"};
     string settingsPath=Path.Combine(root,"preferences.txt");
     string trayFile=Path.Combine(root,"tray");
     string silentFile=Path.Combine(root,"silent");
@@ -30,12 +30,11 @@ public partial class Manager {
             if(int.TryParse(items[1],out n)&&n>=0&&n<strategies.Length)strategy=n;
         }
     }
-    void ChangePreference(bool period){
-        if(period)Interval=periods[(Array.IndexOf(periods,Interval)+1)%periods.Length];
-        else strategy=(strategy+1)%strategies.Length;
-        File.WriteAllLines(settingsPath,new[]{Interval.ToString(),strategy.ToString()});
+    void SavePreference(int seconds,int choice){
+        File.WriteAllLines(settingsPath,new[]{seconds.ToString(),choice.ToString()});
+        Interval=seconds;
+        strategy=choice;
         monitor.Interval=TimeSpan.FromSeconds(Interval);
-        Draw();
     }
     long Rank(Account a){
         if(strategy==1)return (accounts.IndexOf(a)-accounts.FindIndex(x=>x.Id==active)+accounts.Count)%Math.Max(1,accounts.Count);
@@ -92,17 +91,233 @@ public partial class Manager {
             if(was)key.DeleteValue("GptManager",false);
             else key.SetValue("GptManager","\""+System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName+"\"");
         }
-        Draw();
     }
+    const string windowsIcon="M3 4 H10 V11 H3 Z M14 4 H21 V11 H14 Z M3 15 H10 V22 H3 Z M14 15 H21 V22 H14 Z";
+    const string downloadIcon="M12 3 V15 M7 10 L12 15 L17 10 M3 15 V20 H21 V15";
+    static readonly string[] settingNames={"Переключение","Лимиты Codex","Приложение","История","Обновления"};
+    static readonly string[] settingIcons={swap,graph,windowsIcon,clock,downloadIcon};
+    readonly Border settingsRail=new Border{
+        Width=218,Background=B("#191919"),Padding=new Thickness(14,24,14,0),
+        BorderBrush=B(line),BorderThickness=new Thickness(0,0,1,0),Visibility=Visibility.Collapsed
+    };
+    int section;
+
     void Preferences(){
-        rows.Children.Add(Gap(Pair(ActionButton("Проверка каждые "+Interval+" с",()=>ChangePreference(true),clock),
-            ActionButton(strategies[strategy],()=>ChangePreference(false),swap)),0,12,0,10));
-        rows.Children.Add(Pair(Toggle("Программная отрисовка",Software,()=>Flip(gpuFile)),Toggle("Свернуть в трей",File.Exists(trayFile),()=>Flip(trayFile))));
-        rows.Children.Add(Pair(Toggle("Уведомления о лимитах",!File.Exists(silentFile),()=>Flip(silentFile)),Toggle("Запуск с Windows",Startup(),ToggleStartup)));
-        rows.Children.Add(Gap(Paragraph("Нажмите на интервал или способ выбора, чтобы изменить их. Отрисовка применяется при новом запуске профиля."),0,8));
-        rows.Children.Add(Gap(ActionButton("Журнал переключений и ошибок",()=>{
+        var menu=Stack(Gap(T("Настройки",22,ink,true),12,0,0,18));
+        for(int i=0;i<settingNames.Length;i++){
+            int index=i;
+            bool selected=i==section;
+            var button=Btn(settingNames[i],()=>{
+                section=index;
+                scroll.ScrollToTop();
+                Draw();
+            },false,null,null,null,true);
+            string color=selected?gold:soft;
+            UIElement item=WithIcon(settingIcons[i],T(settingNames[i],14,color,selected),color,18);
+            if(i==4){
+                menu.Children.Add(Gap(Rule(),10,12,10,12));
+                item=Row(item,T(version,12,selected?gold:muted));
+            }
+            button.Content=item;
+            button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+            button.Margin=new Thickness(0,0,0,4);
+            button.Padding=new Thickness(11,0,11,0);
+            button.Height=42;
+            if(selected)button.Background=B("#393126");
+            menu.Children.Add(button);
+        }
+        settingsRail.Child=menu;
+        switch(section){
+            case 0: SwitchingSettings();break;
+            case 1: LimitSettings();break;
+            case 2: AppSettings();break;
+            case 3: HistorySettings();break;
+            case 4: UpdateSettings();break;
+        }
+    }
+
+    static Border SettingsPanel(params UIElement[] content){
+        var box=Wrap(Stack(content),panel,12,new Thickness(18,2,18,2));
+        box.BorderBrush=B("#353535");
+        box.BorderThickness=new Thickness(1);
+        return box;
+    }
+    void Heading(string label){
+        rows.Children.Add(Gap(T(label,22,ink,true),0,0,0,14));
+    }
+    static TextBlock Hint(string text){
+        var t=T(text,13,soft);
+        t.TextWrapping=TextWrapping.Wrap;
+        t.LineHeight=18;
+        return t;
+    }
+
+    static readonly ControlTemplate switchTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse(@"
+      <ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='CheckBox'>
+        <Border Background='Transparent' Padding='0,12'>
+          <DockPanel>
+            <Border Name='track' DockPanel.Dock='Right' CornerRadius='11' Width='40' Height='22'
+                    Margin='16,0,0,0' Background='#595A59' BorderThickness='1' BorderBrush='Transparent'>
+              <Ellipse Name='thumb' Fill='#F3F1ED' Width='16' Height='16' Margin='2,0' HorizontalAlignment='Left'/>
+            </Border>
+            <ContentPresenter VerticalAlignment='Center'/>
+          </DockPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property='IsChecked' Value='True'>
+            <Setter TargetName='track' Property='Background' Value='#F1C16D'/>
+            <Setter TargetName='thumb' Property='HorizontalAlignment' Value='Right'/>
+            <Setter TargetName='thumb' Property='Fill' Value='#252525'/>
+          </Trigger>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='track' Property='BorderBrush' Value='#DFCA9E'/></Trigger>
+          <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='track' Property='BorderBrush' Value='White'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>");
+
+    CheckBox Setting(string title,string hint,bool enabled,Action change){
+        var control=new CheckBox{Template=switchTemplate,IsChecked=enabled,Cursor=System.Windows.Input.Cursors.Hand,
+            Content=Stack(T(title,15,ink,true),Gap(Hint(hint),0,4))};
+        System.Windows.Automation.AutomationProperties.SetName(control,title);
+        System.Windows.Automation.AutomationProperties.SetHelpText(control,hint);
+        control.Click+=delegate{
+            try{change();}
+            catch(Exception e){control.IsChecked=!control.IsChecked;MessageBox.Show(this,e.Message,"GPT Manager");}
+        };
+        return control;
+    }
+
+    static readonly ControlTemplate choiceTemplate=(ControlTemplate)System.Windows.Markup.XamlReader.Parse(@"
+      <ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='RadioButton'>
+        <Border Name='box' Background='#252525' BorderBrush='#404040' BorderThickness='1'
+                Padding='{TemplateBinding Padding}' CornerRadius='10'>
+          <DockPanel>
+            <Border Name='dot' DockPanel.Dock='Right' Width='16' Height='16' Margin='6,3,0,0'
+                    VerticalAlignment='Top' BorderBrush='#777777' BorderThickness='1.5' CornerRadius='8'>
+              <Ellipse Name='fill' Fill='Transparent' Margin='2.5'/>
+            </Border>
+            <ContentPresenter VerticalAlignment='Center' HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}'/>
+          </DockPanel>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property='Tag' Value='compact'><Setter TargetName='dot' Property='Visibility' Value='Collapsed'/></Trigger>
+          <Trigger Property='IsChecked' Value='True'>
+            <Setter TargetName='box' Property='Background' Value='#342E24'/>
+            <Setter TargetName='box' Property='BorderBrush' Value='#CCA65F'/>
+            <Setter TargetName='dot' Property='BorderBrush' Value='#F1C16D'/>
+            <Setter TargetName='fill' Property='Fill' Value='#F1C16D'/>
+            <Setter Property='Foreground' Value='#F1C16D'/>
+          </Trigger>
+          <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='#DFCA9E'/></Trigger>
+          <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='White'/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate>");
+
+    RadioButton Choice(string title,string hint,bool selected,Action select){
+        bool compact=hint==null;
+        var label=T(title,14,ink,true);
+        label.ClearValue(TextBlock.ForegroundProperty);
+        label.TextWrapping=TextWrapping.Wrap;
+        var option=new RadioButton{IsChecked=selected,Template=choiceTemplate,Tag=compact?"compact":"full",
+            Cursor=System.Windows.Input.Cursors.Hand,Foreground=B(ink),Padding=compact?new Thickness(4,10,4,10):new Thickness(14,10,14,10),
+            HorizontalContentAlignment=compact?HorizontalAlignment.Center:HorizontalAlignment.Stretch,
+            Content=compact?(UIElement)label:Stack(label,Gap(Hint(hint),0,5))};
+        System.Windows.Automation.AutomationProperties.SetName(option,title);
+        option.Checked+=delegate{
+            try{select();}
+            catch(Exception e){Draw();MessageBox.Show(this,e.Message,"GPT Manager");}
+        };
+        return option;
+    }
+    void TestPreferences(){
+        page=1;
+        section=0;
+        Draw();
+        var choices=rows.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single();
+        var options=choices.Children.OfType<RadioButton>().ToArray();
+        Check(options.Length==strategies.Length&&options[0].IsChecked==true);
+        options[2].IsChecked=true;
+        Check(strategy==2&&options[0].IsChecked==false);
+        section=1;
+        Draw();
+        var group=(StackPanel)((Border)rows.Children[1]).Child;
+        var times=group.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single();
+        ((RadioButton)times.Children[3]).IsChecked=true;
+        var saved=new Manager();
+        Check(saved.strategy==2&&saved.Interval==300&&monitor.Interval==TimeSpan.FromMinutes(5));
+        SavePreference(60,0);
+        section=page=0;
+    }
+
+    void SwitchingSettings(){
+        Heading("Переключение профилей");
+        rows.Children.Add(SettingsPanel(
+            Setting("Автопереход при 0%","Когда лимит Codex исчерпан, перейти на доступный профиль.",Auto,()=>Flip(toggleFile)),
+            Rule(),
+            Setting("Закрывать другие окна ChatGPT","Сначала сохраните работу. Окна закроются после перехода.",CloseOthers,()=>Flip(keepFile))));
+        rows.Children.Add(Gap(T("Как выбирать следующий профиль",17,ink,true),0,14,0,8));
+        string[] hints={"По наименьшему из остатков","Следующий по списку","Лимит вернётся раньше","Первый доступный в списке"};
+        var choices=new System.Windows.Controls.Primitives.UniformGrid{Columns=2,Margin=new Thickness(-5,-5,-5,-5)};
+        for(int i=0;i<strategies.Length;i++){
+            int index=i;
+            var option=Choice(strategies[i],hints[i],strategy==i,()=>SavePreference(Interval,index));
+            option.Margin=new Thickness(5);
+            choices.Children.Add(option);
+        }
+        rows.Children.Add(choices);
+    }
+    void LimitSettings(){
+        Heading("Лимиты Codex");
+        var periodsRow=new System.Windows.Controls.Primitives.UniformGrid{Rows=1,Margin=new Thickness(-4,14,-4,16)};
+        foreach(int seconds in periods){
+            var control=Choice(seconds<60?seconds+" сек":seconds/60+" мин",null,Interval==seconds,()=>SavePreference(seconds,strategy));
+            control.Margin=new Thickness(4,0,4,0);
+            periodsRow.Children.Add(control);
+        }
+        rows.Children.Add(SettingsPanel(Gap(T("Частота проверки лимитов",15,ink,true),0,14),
+            Gap(Hint("Менеджер проверяет все подключённые профили."),0,4),periodsRow,Rule(),
+            Setting("Уведомления о лимитах","Показывать уведомления при остатке 20%, 10%, 0% и при восстановлении лимита.",!File.Exists(silentFile),()=>Flip(silentFile))));
+        rows.Children.Add(Gap(WithIcon(info,Hint("Для автоперехода нужны свежие данные обоих профилей. Профили с нулевым или неизвестным остатком пропускаются.")),0,18));
+    }
+    void AppSettings(){
+        Heading("Приложение");
+        rows.Children.Add(SettingsPanel(
+            Setting("Запуск с Windows","Открывать GPT Manager при входе в систему.",Startup(),ToggleStartup),Rule(),
+            Setting("Сворачивать в трей","При сворачивании скрывать окно с панели задач. Крестик завершает работу менеджера.",File.Exists(trayFile),()=>Flip(trayFile)),Rule(),
+            Setting("Программная отрисовка","Отключить графическое ускорение ChatGPT при следующем запуске профиля. Может помочь при зависаниях.",Software,()=>Flip(gpuFile))));
+    }
+    void HistorySettings(){
+        Heading("История");
+        var open=ActionButton("Открыть журнал",()=>{
             if(File.Exists(journal))System.Diagnostics.Process.Start("notepad.exe","\""+journal+"\"");
             else notice.Text="Журнал пока пуст";
-        },clock),0,12));
+        },arrow);
+        rows.Children.Add(SettingsPanel(Gap(Row(Stack(T("Журнал событий",15,ink,true),
+            Gap(Hint("Последние 200 переключений и ошибок"),0,4)),Gap(open,12)),0,14,0,14)));
+        rows.Children.Add(Gap(T("Последние открытия",17,ink,true),0,20,0,12));
+        var list=new StackPanel();
+        foreach(var a in accounts.Where(x=>x.Desktop&&x.Opened!=default(DateTime)).OrderByDescending(x=>x.Opened)){
+            if(list.Children.Count>0)list.Children.Add(Rule());
+            list.Children.Add(Gap(Row(Stack(T(a.Name,14,ink,true),T(a.Opened.ToString("dd.MM.yyyy   HH:mm"),13,muted)),
+                Btn("Открыть",()=>Open(a),false,ink,arrow)),0,10,0,10));
+        }
+        if(list.Children.Count==0)list.Children.Add(Gap(Hint("Здесь появятся профили, которые вы открывали."),0,16,0,16));
+        rows.Children.Add(SettingsPanel(list));
+    }
+    void UpdateSettings(){
+        Heading("Обновления");
+        var check=ActionButton(checking?"Проверяем…":"Проверить обновления",()=>CheckUpdates(true),downloadIcon,true);
+        check.IsEnabled=!checking;
+        check.HorizontalAlignment=HorizontalAlignment.Left;
+        rows.Children.Add(SettingsPanel(
+            Gap(VersionSummary(),0,18,0,18),Rule(),
+            Gap(T("Автоматическое обновление",15,ink,true),0,16),
+            Gap(Hint("При запуске или ручной проверке менеджер установит новую версию, если она доступна, и перезапустится. Настройки и профили сохранятся."),0,6),
+            Gap(check,0,16,0,18)));
+    }
+    UIElement VersionSummary(){
+        var brand=new DockPanel();
+        brand.Children.Add(Gap(Logo(48),0,0,14));
+        brand.Children.Add(Stack(T("GPT Manager  ·  "+version,17,ink,true),Gap(Hint(updateStatus),0,4)));
+        return brand;
     }
 }

@@ -173,6 +173,7 @@ public partial class Manager:Window {
  static void Check(bool ok){if(!ok)throw new Exception("Test failed");}
  void Test(){
   TestUpdates();
+  TestPreferences();
   string t;Check(Quota.Parse("Использовано 32% сброс через 2 ч 15 мин",out t)=="68"&&Math.Abs((Quota.Read(t)-DateTime.Now).TotalMinutes-135)<1.1);
   Check(Quota.Parse("40% left resets 9:30 PM",out t)=="40"&&Quota.Read(t).Hour==21);
   Check(Quota.Parse("Осталось 5%. Сброс в 19:30",out t)=="5"&&Quota.Read(t).Hour==19);

@@ -178,6 +178,8 @@ public partial class Manager {
         var foot=Gap(Row(WithIcon(clock,notice),shortcut),28,12,28,18);
 
         DockPanel.SetDock(foot,Dock.Bottom);shell.Children.Add(foot);
+        DockPanel.SetDock(settingsRail,Dock.Left);
+        shell.Children.Add(settingsRail);
         scroll.SizeChanged+=delegate{Reflow();};
         scroll.Content=rows;scroll.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
         scroll.HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled;
@@ -219,18 +221,9 @@ public partial class Manager {
         var el=Gap(Paragraph(text),0,12,0,12);
         el.Padding=new Thickness(10,4,0,4);el.BorderBrush=B(gold);el.BorderThickness=new Thickness(2,0,0,0);return el;
     }
-    Button Toggle(string label,bool value,Action action){
-        var b=Btn(label,action,false,ink,null,null,true);
-        var check=Wrap(value?(UIElement)Glyph("M5 12 L10 17 L19 6",bg,16):null,value?gold:panel,5,new Thickness(0));
-        check.Width=check.Height=20;check.BorderThickness=new Thickness(1);check.BorderBrush=B(value?gold:"#565656");
-        b.Content=Row(T(label,13,ink,true),check);b.HorizontalContentAlignment=HorizontalAlignment.Stretch;
-        b.Margin=new Thickness(0);b.Padding=new Thickness(0,0,0,0);return b;
-    }
     void Flip(string fileName){
-        if(File.Exists(fileName))File.Delete(fileName);else File.WriteAllText(fileName,"1");Draw();
-    }
-    Grid Toggles(){
-        return Pair(Toggle("Автопереход при 0%",Auto,()=>Flip(toggleFile)),Toggle("Закрывать другие профили",CloseOthers,()=>Flip(keepFile)));
+        if(File.Exists(fileName))File.Delete(fileName);else File.WriteAllText(fileName,"1");
+        if(page!=1)Draw();
     }
     const string tick="M4 12 L10 18 L20 6",bolt="M14 2 L4 14 H11 L10 22 H9 L20 10 H13 Z";
     Grid grid;
@@ -336,21 +329,8 @@ public partial class Manager {
         shortcut.Text=hot?"Ctrl + Alt + G    Следующий аккаунт":"Сочетание Ctrl + Alt + G занято";
         Tabs();grid=null;
         if(page==0)Overview();
-        if(page==1){
-            rows.Children.Add(T("Настройки",25,ink,true));
-            var check=ActionButton("Проверить обновления",()=>CheckUpdates(true),clock);
-            check.IsEnabled=!checking;
-            rows.Children.Add(Gap(Row(Stack(T("GPT Manager  ·  "+version,15,ink,true),Paragraph(updateStatus)),check),0,14));
-            rows.Children.Add(Gap(Toggles(),0,20,0,12));
-            rows.Children.Add(Paragraph("При 0% Codex менеджер выберет доступный профиль. Оба аккаунта должны ответить при текущей проверке."));
-            rows.Children.Add(Gap(Rule(),0,18,0,18));
-            rows.Children.Add(Paragraph("После успешного перехода менеджер попросит другие свои окна закрыться. Сохраните работу перед переключением."));
-            Preferences();
-            rows.Children.Add(Callout(hot?"Ctrl + Alt + G открывает следующий доступный профиль.":"Ctrl + Alt + G занято другим приложением."));
-            rows.Children.Add(Gap(T("Последние открытия",17,ink,true),0,16,0,8));
-            foreach(var a in accounts.Where(x=>x.Desktop).OrderByDescending(x=>x.Opened))
-                rows.Children.Add(Gap(Row(T(a.Name,14),T(a.Opened.ToString("dd.MM.yyyy   HH:mm"),13,soft),Btn("Открыть",()=>Open(a),false,ink,arrow)),0,6));
-        }
+        settingsRail.Visibility=page==1?Visibility.Visible:Visibility.Collapsed;
+        if(page==1)Preferences();
         if(page==2){
             rows.Children.Add(T("О приложении",25,ink,true));
             var brand=new DockPanel();brand.Children.Add(Gap(Logo(64),0,0,18));brand.Children.Add(Stack(T("GPT Manager",22,ink,true),T("Версия "+version+"   ·   Windows",14,muted)));
@@ -374,6 +354,11 @@ public partial class Manager {
         }
         notice.Text="Проверено в "+DateTime.Now.ToString("HH:mm");active=accounts[0].Id;Draw();
         Capture("dashboard",960,570);Capture("compact",780,580);
+        page=1;
+        for(section=0;section<settingNames.Length;section++){
+            Draw();Capture("settings-"+section,1000,620);Capture("settings-small-"+section,780,510);
+        }
+        section=0;
         for(page=1;page<pages.Length;page++){Draw();Capture("page"+page,940,585);}
     }
     void Capture(string name,int width,int height){
