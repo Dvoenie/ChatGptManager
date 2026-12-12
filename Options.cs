@@ -9,7 +9,7 @@ using Forms=System.Windows.Forms;
 using Microsoft.Win32;
 
 public partial class Manager {
-    const string version="2.3.0";
+    static readonly string version=typeof(Manager).Assembly.GetName().Version.ToString(3);
     readonly DispatcherTimer monitor=new DispatcherTimer();
     int Interval=60, strategy;
     static readonly int[] periods={30,60,120,300};

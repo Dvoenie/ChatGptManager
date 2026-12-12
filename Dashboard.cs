@@ -174,6 +174,7 @@ public partial class Manager {
         var header=Wrap(Row(brand,navigation,Gap(minimise,12),close),sidebar,0,new Thickness(24,0,10,0));
         header.Height=64;header.BorderBrush=B(line);header.BorderThickness=new Thickness(0,0,0,1);
         DockPanel.SetDock(header,Dock.Top);shell.Children.Add(header);
+        DockPanel.SetDock(updateBanner,Dock.Top);shell.Children.Add(updateBanner);
         var foot=Gap(Row(WithIcon(clock,notice),shortcut),28,12,28,18);
 
         DockPanel.SetDock(foot,Dock.Bottom);shell.Children.Add(foot);
@@ -337,6 +338,9 @@ public partial class Manager {
         if(page==0)Overview();
         if(page==1){
             rows.Children.Add(T("Настройки",25,ink,true));
+            var check=ActionButton("Проверить обновления",()=>CheckUpdates(true),clock);
+            check.IsEnabled=!checking;
+            rows.Children.Add(Gap(Row(Stack(T("GPT Manager  ·  "+version,15,ink,true),Paragraph(updateStatus)),check),0,14));
             rows.Children.Add(Gap(Toggles(),0,20,0,12));
             rows.Children.Add(Paragraph("При 0% Codex менеджер выберет доступный профиль. Оба аккаунта должны ответить при текущей проверке."));
             rows.Children.Add(Gap(Rule(),0,18,0,18));

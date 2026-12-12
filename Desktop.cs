@@ -322,7 +322,7 @@ public partial class Manager {
         }
     }
     static async Task<Result> Query(Process p){
-        p.StandardInput.WriteLine(@"{""method"":""initialize"",""id"":1,""params"":{""clientInfo"":{""name"":""gpt_manager"",""version"":""2.3.0""}}}");
+        p.StandardInput.WriteLine(@"{""method"":""initialize"",""id"":1,""params"":{""clientInfo"":{""name"":""gpt_manager"",""version"":"""+version+@"""}}}");
         if(await Reply(p,1).ConfigureAwait(false)==null)throw new IOException();
         p.StandardInput.WriteLine(@"{""method"":""initialized""}");
         p.StandardInput.WriteLine(@"{""method"":""account/read"",""id"":3,""params"":{""refreshToken"":false}}");

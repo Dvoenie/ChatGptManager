@@ -172,6 +172,7 @@ public partial class Manager:Window {
  }
  static void Check(bool ok){if(!ok)throw new Exception("Test failed");}
  void Test(){
+  TestUpdates();
   string t;Check(Quota.Parse("Использовано 32% сброс через 2 ч 15 мин",out t)=="68"&&Math.Abs((Quota.Read(t)-DateTime.Now).TotalMinutes-135)<1.1);
   Check(Quota.Parse("40% left resets 9:30 PM",out t)=="40"&&Quota.Read(t).Hour==21);
   Check(Quota.Parse("Осталось 5%. Сброс в 19:30",out t)=="5"&&Quota.Read(t).Hour==19);
@@ -183,11 +184,15 @@ public partial class Manager:Window {
  }
  [STAThread] public static int Main(string[] args){
   bool test=args.Contains("--test");
+  if(args.Length==2&&args[0]=="--apply-update")return ApplyUpdate(args[1]);
   try{
    if(test){root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());file=Path.Combine(root,"test.xml");var app=new Manager();app.Test();app.TestDesktop().GetAwaiter().GetResult();if(args.Contains("--preview"))app.Preview();if(args.Contains("--windows"))TestWindows();return 0;}
    using(var mutex=new System.Threading.Mutex(false,"Local\\GptManagerDesktop")){
     if(!mutex.WaitOne(0)){foreach(var p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName))if(p.MainWindowHandle!=IntPtr.Zero){ShowWindowAsync(p.MainWindowHandle,9);SetForegroundWindow(p.MainWindowHandle);}return 0;}
-    new Application().Run(new Manager());
+    var application=new Application();
+    var manager=new Manager();
+    manager.Loaded+=manager.StartUpdates;
+    application.Run(manager);
    }
    return 0;
   }catch(Exception e){if(test)Console.Error.WriteLine(e);else MessageBox.Show(e.Message,"GPT Manager");return 1;}
