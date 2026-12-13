@@ -1,3 +1,7 @@
+## What's new in version 3.0.1
+
+- The GitHub repository is now Dvoenie/GptManager. The app, installer and documentation use the new links. Existing settings and profiles are unchanged.
+
 ## What's new in version 3.0.0
 
 - The interface now uses Calibri with larger labels and grayscale text smoothing.

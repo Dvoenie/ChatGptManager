@@ -2,7 +2,7 @@
 
 **Сравните остатки Codex на нескольких аккаунтах и откройте нужный профиль одним нажатием.** GPT Manager работает с настольным ChatGPT для Windows. На карточке каждого профиля видны тариф, остаток лимита и местное время сброса.
 
-[Скачать для Windows x64](https://github.com/Dvoenie/ChatGptManager/releases/latest) · [Что изменилось](https://github.com/Dvoenie/ChatGptManager/releases) · [Сообщить об ошибке](https://github.com/Dvoenie/ChatGptManager/issues)
+[Скачать для Windows x64](https://github.com/Dvoenie/GptManager/releases/latest) · [Что изменилось](https://github.com/Dvoenie/GptManager/releases) · [Сообщить об ошибке](https://github.com/Dvoenie/GptManager/issues)
 
 ![Карточки трёх демонстрационных аккаунтов](dashboard.png)
 

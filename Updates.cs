@@ -14,7 +14,7 @@ using System.Windows;
 using System.Windows.Controls;
 
 public partial class Manager {
-    const string repo="Dvoenie/ChatGptManager";
+    const string repo="Dvoenie/GptManager";
     const string archive="GPT-Manager-Windows-x64.zip";
     const string suffix=".pending.exe";
     static string Executable {get{return Process.GetCurrentProcess().MainModule.FileName;}}
