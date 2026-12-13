@@ -78,14 +78,14 @@ public partial class Manager {
                 CloseMini();
                 var menu=tray.ContextMenuStrip.Items;
                 while(menu.Count>0)menu[0].Dispose();
-                menu.Add("Открыть GPT Manager",null,(s,e)=>ShowManager());
-                menu.Add("Следующий профиль",null,(s,e)=>Switch());
+                menu.Add(Lang.Get("Открыть GPT Manager"),null,(s,e)=>ShowManager());
+                menu.Add(Lang.Get("Следующий профиль"),null,(s,e)=>Switch());
                 foreach(var a in DisplayAccounts())menu.Add((a==external||a.Id==active?"✓ ":"")+a.Name.Replace("&","&&"),null,(s,e)=>{if(a==external)FocusExternal();else if(accounts.Contains(a))Open(a);});
-                menu.Add("Завершить работу",null,(s,e)=>Close());
+                menu.Add(Lang.Get("Завершить работу"),null,(s,e)=>Close());
             };
             StateChanged+=delegate{if(WindowState==WindowState.Minimized&&File.Exists(trayFile))Hide();};
             Closed+=delegate{CloseMini();tray.Visible=false;tray.ContextMenuStrip.Dispose();tray.Dispose();smallIcon.Dispose();};
-        }catch(Exception){notice.Text="Значок в области уведомлений недоступен";}
+        }catch(Exception){notice.Text=Lang.Get("Значок в области уведомлений недоступен");}
     }
     void UpdateAlerts(Account a){
         int n=a.Limits.Where(x=>x.Automatic&&x.Value>=0).Select(x=>x.Value).DefaultIfEmpty(-1).Min();
@@ -96,7 +96,7 @@ public partial class Manager {
         bands[a.Id]=level;
         if(a.Id==active&&tray!=null)tray.Text="GPT Manager · Codex "+n+"%";
         if(!changed||tray==null||File.Exists(silentFile))return;
-        if(level<last||last==0)tray.ShowBalloonTip(4500,"GPT Manager",a.Name+" · Остаток Codex "+n+"%",Forms.ToolTipIcon.Info);
+        if(level<last||last==0)tray.ShowBalloonTip(4500,"GPT Manager",a.Name+Lang.Get(" · Остаток Codex ")+n+"%",Forms.ToolTipIcon.Info);
     }
     const string runKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     bool Startup(){
@@ -120,17 +120,17 @@ public partial class Manager {
     int section;
 
     void Preferences(){
-        var menu=Stack(Gap(T("Настройки",22,ink,true),12,0,0,18));
+        var menu=Stack(Gap(T(Lang.Get("Настройки"),22,ink,true),12,0,0,18));
         foreach(int i in new[]{0,1,6,2,3,4,5}){
             int index=i;
             bool selected=i==section;
-            var button=Btn(settingNames[i],()=>{
+            var button=Btn(Lang.Get(settingNames[i]),()=>{
                 section=index;
                 scroll.ScrollToTop();
                 Draw();
             },false,null,null,null,true);
             string color=selected?gold:soft;
-            UIElement item=WithIcon(settingIcons[i],T(settingNames[i],14,color,selected),color,18);
+            UIElement item=WithIcon(settingIcons[i],T(Lang.Get(settingNames[i]),14,color,selected),color,18);
             if(i==5){
                 menu.Children.Add(Gap(Rule(),10,12,10,12));
                 item=Row(item,T(version,12,selected?gold:muted));
@@ -275,21 +275,21 @@ public partial class Manager {
     }
 
     void SwitchingSettings(){
-        Heading("Переключение профилей");
+        Heading(Lang.Get("Переключение профилей"));
         rows.Children.Add(SettingsPanel(
-            Setting("Автопереход по порогу","Порог Codex задаётся в карточке профиля. По умолчанию 0%.",Auto,()=>Flip(toggleFile)),
+            Setting(Lang.Get("Автопереход по порогу"),Lang.Get("Порог Codex задаётся в карточке профиля. По умолчанию 0%."),Auto,()=>Flip(toggleFile)),
             Rule(),
-            Setting("Закрывать другие окна ChatGPT","Только окна менеджера без защиты. Сначала сохраните работу.",CloseOthers,()=>Flip(keepFile)),
+            Setting(Lang.Get("Закрывать другие окна ChatGPT"),Lang.Get("Только окна менеджера без защиты. Сначала сохраните работу."),CloseOthers,()=>Flip(keepFile)),
             Rule(),
-            Setting("Беречь задачи при автопереходе","Оставлять все окна открытыми. Состояние задач неизвестно.",ProtectAuto,()=>Flip(closeAutoFile))));
-        rows.Children.Add(Gap(T("Как выбирать следующий профиль",17,ink,true),0,14,0,8));
-        string[] hints={"По наименьшему из остатков","Следующий по списку","Лимит вернётся раньше","Первый доступный в списке","Сначала приоритет профиля, затем остатки Codex и ближайший сброс"};
+            Setting(Lang.Get("Беречь задачи при автопереходе"),Lang.Get("Оставлять все окна открытыми. Состояние задач неизвестно."),ProtectAuto,()=>Flip(closeAutoFile))));
+        rows.Children.Add(Gap(T(Lang.Get("Как выбирать следующий профиль"),17,ink,true),0,14,0,8));
+        string[] hints={Lang.Get("По наименьшему из остатков"),Lang.Get("Следующий по списку"),Lang.Get("Лимит вернётся раньше"),Lang.Get("Первый доступный в списке"),Lang.Get("Сначала приоритет профиля, затем остатки Codex и ближайший сброс")};
         var choices=new Grid{Margin=new Thickness(-5,-5,-5,-5)};
         for(int i=0;i<2;i++)choices.ColumnDefinitions.Add(new ColumnDefinition());
         for(int i=0;i<3;i++)choices.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         for(int i=0;i<strategies.Length;i++){
             int index=i;
-            var option=Choice(strategies[i],hints[i],strategy==i,()=>SavePreference(Interval,index));
+            var option=Choice(Lang.Get(strategies[i]),hints[i],strategy==i,()=>SavePreference(Interval,index));
             option.Margin=new Thickness(5);
             if(i==Smart)Grid.SetColumnSpan(option,2);
             else {Grid.SetRow(option,1+i/2);Grid.SetColumn(option,i%2);}
@@ -299,55 +299,55 @@ public partial class Manager {
         rows.Children.Add(choices);
     }
     void LimitSettings(){
-        Heading("Лимиты Codex");
+        Heading(Lang.Get("Лимиты Codex"));
         var periodsRow=new System.Windows.Controls.Primitives.UniformGrid{Rows=1,Margin=new Thickness(-4,14,-4,16)};
         foreach(int seconds in periods){
-            var control=Choice(seconds<60?seconds+" сек":seconds/60+" мин",null,Interval==seconds,()=>SavePreference(seconds,strategy));
+            var control=Choice(seconds<60?seconds+Lang.Get(" сек"):seconds/60+Lang.Get(" мин"),null,Interval==seconds,()=>SavePreference(seconds,strategy));
             control.Margin=new Thickness(4,0,4,0);
             periodsRow.Children.Add(control);
         }
-        rows.Children.Add(SettingsPanel(Gap(T("Частота проверки лимитов",15,ink,true),0,14),
-            Gap(Hint("Менеджер проверяет все подключённые профили."),0,4),periodsRow,Rule(),
-            Setting("Уведомления о лимитах","Показывать уведомления при остатке 20%, 10%, 0% и при восстановлении лимита.",!File.Exists(silentFile),()=>Flip(silentFile))));
-        rows.Children.Add(Gap(WithIcon(info,Hint("Для автоперехода нужны свежие данные обоих профилей. Профили с нулевым или неизвестным остатком пропускаются.")),0,18));
+        rows.Children.Add(SettingsPanel(Gap(T(Lang.Get("Частота проверки лимитов"),15,ink,true),0,14),
+            Gap(Hint(Lang.Get("Менеджер проверяет все подключённые профили.")),0,4),periodsRow,Rule(),
+            Setting(Lang.Get("Уведомления о лимитах"),Lang.Get("Показывать уведомления при остатке 20%, 10%, 0% и при восстановлении лимита."),!File.Exists(silentFile),()=>Flip(silentFile))));
+        rows.Children.Add(Gap(WithIcon(info,Hint(Lang.Get("Для автоперехода нужны свежие данные обоих профилей. Профили с нулевым или неизвестным остатком пропускаются."))),0,18));
     }
     void AppSettings(){
-        Heading("Приложение");
+        Heading(Lang.Get("Приложение"));
         AppearanceSettings();
         rows.Children.Add(SettingsPanel(
-            Setting("Запуск с Windows","Открывать GPT Manager при входе в систему.",Startup(),ToggleStartup),Rule(),
-            Setting("Запускать от имени администратора","При следующем запуске Windows запросит подтверждение. Запущенные программы могут получить те же права.",File.Exists(AdminFile),()=>Flip(AdminFile)),Rule(),
-            Setting("Сворачивать в трей","При сворачивании скрывать окно с панели задач. Крестик завершает работу менеджера.",File.Exists(trayFile),()=>Flip(trayFile)),Rule(),
-            Setting("Программная отрисовка","Отключить графическое ускорение ChatGPT при следующем запуске профиля. Может помочь при зависаниях.",Software,()=>Flip(gpuFile))));
+            Setting(Lang.Get("Запуск с Windows"),Lang.Get("Открывать GPT Manager при входе в систему."),Startup(),ToggleStartup),Rule(),
+            Setting(Lang.Get("Запускать от имени администратора"),Lang.Get("При следующем запуске Windows запросит подтверждение. Запущенные программы могут получить те же права."),File.Exists(AdminFile),()=>Flip(AdminFile)),Rule(),
+            Setting(Lang.Get("Сворачивать в трей"),Lang.Get("При сворачивании скрывать окно с панели задач. Крестик завершает работу менеджера."),File.Exists(trayFile),()=>Flip(trayFile)),Rule(),
+            Setting(Lang.Get("Программная отрисовка"),Lang.Get("Отключить графическое ускорение ChatGPT при следующем запуске профиля. Может помочь при зависаниях."),Software,()=>Flip(gpuFile))));
     }
     void HistorySettings(){
-        Heading("История");
-        var open=ActionButton("Открыть журнал",()=>{
+        Heading(Lang.Get("История"));
+        var open=ActionButton(Lang.Get("Открыть журнал"),()=>{
             if(File.Exists(journal))System.Diagnostics.Process.Start("notepad.exe","\""+journal+"\"");
-            else notice.Text="Журнал пока пуст";
+            else notice.Text=Lang.Get("Журнал пока пуст");
         },arrow);
-        rows.Children.Add(SettingsPanel(Gap(Row(Stack(T("Журнал событий",15,ink,true),
-            Gap(Hint("Последние 200 переключений и ошибок"),0,4)),Gap(open,12)),0,14,0,14)));
-        rows.Children.Add(Gap(T("Последние открытия",17,ink,true),0,20,0,12));
+        rows.Children.Add(SettingsPanel(Gap(Row(Stack(T(Lang.Get("Журнал событий"),15,ink,true),
+            Gap(Hint(Lang.Get("Последние 200 переключений и ошибок")),0,4)),Gap(open,12)),0,14,0,14)));
+        rows.Children.Add(Gap(T(Lang.Get("Последние открытия"),17,ink,true),0,20,0,12));
         var list=new StackPanel();
         foreach(var a in accounts.Where(x=>x.Desktop&&x.Opened!=default(DateTime)).OrderByDescending(x=>x.Opened)){
             if(list.Children.Count>0)list.Children.Add(Rule());
             list.Children.Add(Gap(Row(Stack(T(a.Name,14,ink,true),T(a.Opened.ToString("dd.MM.yyyy   HH:mm"),13,muted)),
-                Btn("Открыть",()=>Open(a),false,ink,arrow)),0,10,0,10));
+                Btn(Lang.Get("Открыть"),()=>Open(a),false,ink,arrow)),0,10,0,10));
         }
-        if(list.Children.Count==0)list.Children.Add(Gap(Hint("Здесь появятся профили, которые вы открывали."),0,16,0,16));
+        if(list.Children.Count==0)list.Children.Add(Gap(Hint(Lang.Get("Здесь появятся профили, которые вы открывали.")),0,16,0,16));
         rows.Children.Add(SettingsPanel(list));
     }
     void UpdateSettings(){
-        Heading("Обновления");
-        var check=ActionButton(checking?"Проверяем…":"Проверить обновления",()=>CheckUpdates(true),downloadIcon,true);
+        Heading(Lang.Get("Обновления"));
+        var check=ActionButton(checking?Lang.Get("Проверяем…"):Lang.Get("Проверить обновления"),()=>CheckUpdates(true),downloadIcon,true);
         check.IsEnabled=!checking;
         check.HorizontalAlignment=HorizontalAlignment.Left;
-        var history=Btn("История изменений",ScrollToHistory,false,gold,null,null,true);
+        var history=Btn(Lang.Get("История изменений"),ScrollToHistory,false,gold,null,null,true);
         rows.Children.Add(SettingsPanel(
             Gap(VersionSummary(),0,18,0,18),Rule(),
-            Gap(T("Автоматическое обновление",15,ink,true),0,16),
-            Gap(Hint("При запуске или ручной проверке менеджер установит новую версию, если она доступна, и перезапустится. Настройки и профили сохранятся."),0,6),
+            Gap(T(Lang.Get("Автоматическое обновление"),15,ink,true),0,16),
+            Gap(Hint(Lang.Get("При запуске или ручной проверке менеджер установит новую версию, если она доступна, и перезапустится. Настройки и профили сохранятся.")),0,6),
             Gap(Row(check,history),0,16,0,18)));
         ReleaseHistory();
     }

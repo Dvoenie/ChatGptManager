@@ -23,7 +23,7 @@ public partial class Manager {
         Padding=new Thickness(24,10,24,10),TextWrapping=TextWrapping.Wrap
     };
     bool checking;
-    string updateStatus="Автопроверка при запуске";
+    string updateStatus=Lang.Get("Автопроверка при запуске");
 
     void UpdateStatus(string status,string banner){
         updateStatus=status;
@@ -36,7 +36,7 @@ public partial class Manager {
         Loaded-=StartUpdates;
         var args=Environment.GetCommandLineArgs();
         if(args.Contains("--updated")){
-            UpdateStatus("Установлена версия "+version,"GPT Manager обновлён до версии "+version);
+            UpdateStatus(Lang.Get("Установлена версия ")+version,Lang.Get("GPT Manager обновлён до версии ")+version);
             for(int i=0;i<20&&File.Exists(Executable+suffix);i++){
                 await Task.Delay(250);
                 try{File.Delete(Executable+suffix);}catch(IOException){}catch(UnauthorizedAccessException){}
@@ -44,7 +44,7 @@ public partial class Manager {
             await Task.Delay(4500);
             if(!checking)updateBanner.Visibility=Visibility.Collapsed;
         }else if(args.Contains("--update-failed")){
-            UpdateStatus("Не удалось установить обновление","Сохранена прежняя версия. Повторите проверку в настройках.");
+            UpdateStatus(Lang.Get("Не удалось установить обновление"),Lang.Get("Сохранена прежняя версия. Повторите проверку в настройках."));
         }else CheckUpdates(false);
     }
 
@@ -58,7 +58,7 @@ public partial class Manager {
         using(var sha=SHA256.Create()){
             string hash=BitConverter.ToString(sha.ComputeHash(zip)).Replace("-","");
             if(!String.Equals(checksum.Trim(),hash+"  "+archive,StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Контрольная сумма не совпадает.");
+                throw new InvalidDataException(Lang.Get("Контрольная сумма не совпадает."));
         }
         using(var package=new ZipArchive(new MemoryStream(zip),ZipArchiveMode.Read)){
             var entry=package.GetEntry("GptManager.exe");
@@ -81,7 +81,7 @@ public partial class Manager {
         if(checking)return;
         checking=true;
         bool found=false;
-        UpdateStatus("Проверяем обновления…",null);
+        UpdateStatus(Lang.Get("Проверяем обновления…"),null);
         try{
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
             using(var client=new HttpClient()){
@@ -92,12 +92,12 @@ public partial class Manager {
                 var release=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(json);
                 Version next=NewVersion((string)release["tag_name"]);
                 if(next==null){
-                    UpdateStatus("Установлена последняя версия",null);
+                    UpdateStatus(Lang.Get("Установлена последняя версия"),null);
                     return;
                 }
                 found=true;
                 if(!editing)ShowManager();
-                UpdateStatus("Загрузка версии "+next,"Доступна версия "+next+". Загружаем обновление. GPT Manager перезапустится автоматически.");
+                UpdateStatus(Lang.Get("Загрузка версии ")+next,Lang.Get("Доступна версия ")+next+Lang.Get(". Загружаем обновление. GPT Manager перезапустится автоматически."));
                 string url="https://github.com/"+repo+"/releases/download/v"+next+"/";
                 string hash=await client.GetStringAsync(url+"SHA256.txt");
                 byte[] zip=await client.GetByteArrayAsync(url+archive);
@@ -110,15 +110,15 @@ public partial class Manager {
                     if(System.Reflection.AssemblyName.GetAssemblyName(pending).Version.ToString(3)!=next.ToString())
                         throw new InvalidDataException();
                 });
-                UpdateStatus("Готово к установке","Версия "+next+" загружена. После завершения текущего действия менеджер перезапустится.");
+                UpdateStatus(Lang.Get("Готово к установке"),Lang.Get("Версия ")+next+Lang.Get(" загружена. После завершения текущего действия менеджер перезапустится."));
                 await Task.Delay(3000);
                 while(editing||launching||polling||!IsEnabled)await Task.Delay(500);
                 Process.Start(pending,"--apply-update "+Process.GetCurrentProcess().Id);
                 Close();
             }
         }catch(Exception ex){
-            string error=found?"Обновление не установлено":"Не удалось проверить обновления";
-            UpdateStatus(error,found||manual?error+". Повторите проверку в настройках.":null);
+            string error=found?Lang.Get("Обновление не установлено"):Lang.Get("Не удалось проверить обновления");
+            UpdateStatus(error,found||manual?error+Lang.Get(". Повторите проверку в настройках."):null);
             updateBanner.ToolTip=ex.Message;
         }finally{
             checking=false;
@@ -140,7 +140,7 @@ public partial class Manager {
             ReplaceAndStart(self,target,delegate{
                 using(var child=Process.Start(target,"--updated")){
                     if(child==null||(child.WaitForExit(3000)&&child.ExitCode!=0))
-                        throw new IOException("Ошибка запуска новой версии.");
+                        throw new IOException(Lang.Get("Ошибка запуска новой версии."));
                 }
             });
         }catch(Exception error){

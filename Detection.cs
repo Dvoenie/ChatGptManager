@@ -85,7 +85,7 @@ public partial class Manager {
     async void FocusExternal(){
         var window=observed;
         if(window!=null&&external!=null&&window.Same(Inspect(window.Pid))&&await Reveal(window.Pid,false))return;
-        notice.Text="Не удалось показать окно Codex";
+        notice.Text=Lang.Get("Не удалось показать окно Codex");
         FollowWindow();
     }
     async void RefreshExternal(){
@@ -141,9 +141,9 @@ public partial class Manager {
             }
             refresh|=refreshPending;
             refreshPending=false;
-            if(refresh&&!accounts.Any(a=>a.Desktop))notice.Text=external!=null?"Codex открыт отдельно":accounts.Count==0?"Добавьте аккаунт":"Войдите в ChatGPT";
+            if(refresh&&!accounts.Any(a=>a.Desktop))notice.Text=external!=null?Lang.Get("Codex открыт отдельно"):accounts.Count==0?Lang.Get("Добавьте аккаунт"):Lang.Get("Войдите в ChatGPT");
             if(external!=null&&(refresh||lastExternalRead==DateTime.MinValue))RefreshExternal();
-        }catch(Exception){notice.Text="Не удалось определить окно Codex";}
+        }catch(Exception){notice.Text=Lang.Get("Не удалось определить окно Codex");}
         finally{scanning=false;}
     }
     bool checkingHealth;
@@ -177,13 +177,13 @@ public partial class Manager {
                 if(a!=external&&!accounts.Contains(a))continue;
                 if(!UpdateHealth(a,report.Responding))continue;
                 changed=true;
-                var status=a.Unresponsive?"Окно не отвечает":"Окно отвечает или закрыто";
-                if(a!=external)Record("Проверка окна",a,status);
+                var status=a.Unresponsive?Lang.Get("Окно не отвечает"):Lang.Get("Окно отвечает или закрыто");
+                if(a!=external)Record(Lang.Get("Проверка окна"),a,status);
                 if(a.Unresponsive&&tray!=null&&!System.IO.File.Exists(silentFile))
                     tray.ShowBalloonTip(4500,"GPT Manager",a.Name+" · "+status, System.Windows.Forms.ToolTipIcon.Warning);
             }
             if(changed)Draw();
-        }catch(Exception){notice.Text="Не удалось проверить отклик окна";}
+        }catch(Exception){notice.Text=Lang.Get("Не удалось проверить отклик окна");}
         finally{checkingHealth=false;}
     }
     void StartMonitor(){

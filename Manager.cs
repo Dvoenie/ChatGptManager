@@ -23,15 +23,15 @@ public class Quota {
  public bool Expired {get{return Reset!=default(DateTime)&&Reset<=DateTime.Now;}}
  public int Value {get{return Expired?-1:Left;}}
  public string Time(){
-  if(Reset==default(DateTime))return "Сброс не указан";
-  if(Expired)return "Срок прошёл · проверьте остаток";
+  if(Reset==default(DateTime))return Lang.Get("Сброс не указан");
+  if(Expired)return Lang.Get("Срок прошёл · проверьте остаток");
   var t=TimeSpan.FromMinutes(Math.Max(1,Math.Ceiling((Reset-DateTime.Now).TotalMinutes)));
-  return Reset.ToString("dd.MM в HH:mm")+"   ·   "+(t.TotalDays>=1?t.Days+" д ":"")+(t.TotalHours>=1?t.Hours+" ч ":"")+(int)Math.Ceiling(t.TotalMinutes%60)+" мин";
+  return Reset.ToString(Lang.Get("dd.MM в HH:mm"))+"   ·   "+(t.TotalDays>=1?t.Days+Lang.Get(" д "):"")+(t.TotalHours>=1?t.Hours+Lang.Get(" ч "):"")+(int)Math.Ceiling(t.TotalMinutes%60)+Lang.Get(" мин");
  }
  public static string Parse(string s,out string when){
   when="";
   var m=Regex.Match(s,@"(?<![\d.,])(\d{1,3})\s*%");
-  if(!m.Success||Regex.Matches(s,"%").Count!=1||int.Parse(m.Groups[1].Value)>100)throw new Exception("Вставьте один лимит с целым процентом, например «Осталось 35%».");
+  if(!m.Success||Regex.Matches(s,"%").Count!=1||int.Parse(m.Groups[1].Value)>100)throw new Exception(Lang.Get("Вставьте один лимит с целым процентом, например «Осталось 35%»."));
   int p=int.Parse(m.Groups[1].Value);
   if(Regex.IsMatch(s,@"used|consumed|использовано|израсходовано|потрачено",RegexOptions.IgnoreCase))p=100-p;
   var r=Regex.Match(s,@"(?:через|\bin\b)\s*(?=\d)(?:(\d{1,3})\s*(?:h|ч)\w*\s*)?(?:(\d{1,2})\s*(?:m|м))?",RegexOptions.IgnoreCase);
@@ -45,9 +45,9 @@ public class Quota {
  public static DateTime Read(string s){
   if(String.IsNullOrWhiteSpace(s))return default(DateTime);
   DateTime d;
-  if(!DateTime.TryParseExact(s.Trim().ToUpperInvariant(),new[]{"H:mm","h:mm tt","d.M H:mm","d.M.yyyy H:mm","d.M h:mm tt","d.M.yyyy h:mm tt"},CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out d))throw new Exception("Введите время 19:30 или дату и время 25.12.2026 19:30.");
+  if(!DateTime.TryParseExact(s.Trim().ToUpperInvariant(),new[]{"H:mm","h:mm tt","d.M H:mm","d.M.yyyy H:mm","d.M h:mm tt","d.M.yyyy h:mm tt"},CultureInfo.InvariantCulture,DateTimeStyles.AllowWhiteSpaces,out d))throw new Exception(Lang.Get("Введите время 19:30 или дату и время 25.12.2026 19:30."));
   if(d<=DateTime.Now && !s.Contains("."))d=d.AddDays(1);
-  if(d<=DateTime.Now)throw new Exception("Укажите будущую дату сброса или очистите поле.");
+  if(d<=DateTime.Now)throw new Exception(Lang.Get("Укажите будущую дату сброса или очистите поле."));
   return d;
  }
 }
@@ -86,13 +86,13 @@ public partial class Manager:Window {
  }
  void Back(){
   var prev=Previous();
-  if(prev!=null)Open(prev);else notice.Text="Сначала откройте два разных профиля";
+  if(prev!=null)Open(prev);else notice.Text=Lang.Get("Сначала откройте два разных профиля");
  }
  Account Next(string exclude=null){
   return Choose(accounts.Where(a=>a.Id!=(exclude??active)&&!a.Unresponsive&&a.Login!="Нужен вход"&&a.Remaining!=-2));
  }
  void Switch(){
-  var a=Next();if(a!=null)Open(a);else{WindowState=WindowState.Normal;Activate();MessageBox.Show(this,"Добавьте другой аккаунт или обновите остатки.","GPT Manager");}
+  var a=Next();if(a!=null)Open(a);else{WindowState=WindowState.Normal;Activate();MessageBox.Show(this,Lang.Get("Добавьте другой аккаунт или обновите остатки."),"GPT Manager");}
  }
  public Manager(){
   Directory.CreateDirectory(root);
@@ -130,9 +130,9 @@ public partial class Manager:Window {
    body.Children.Add(f);return f;
   }
   public void Run(Action save,Action delete,string ok){
-   var del=Btn("Убрать",()=>{if(MessageBox.Show(this,"Убрать запись из списка? Локальные данные ChatGPT сохранятся.","Подтверждение",MessageBoxButton.YesNo)==MessageBoxResult.Yes){delete();Close();}},false,red);
+   var del=Btn(Lang.Get("Убрать"),()=>{if(MessageBox.Show(this,Lang.Get("Убрать запись из списка? Локальные данные ChatGPT сохранятся."),Lang.Get("Подтверждение"),MessageBoxButton.YesNo)==MessageBoxResult.Yes){delete();Close();}},false,red);
    del.Visibility=delete==null?Visibility.Hidden:Visibility.Visible;del.HorizontalAlignment=HorizontalAlignment.Left;
-   var cancel=Btn("Отмена",Close);cancel.IsCancel=true;
+   var cancel=Btn(Lang.Get("Отмена"),Close);cancel.IsCancel=true;
    var commit=Btn(ok,()=>{save();Close();},true);commit.IsDefault=true;
    var buttons=Row(del,cancel,commit);buttons.Margin=new Thickness(0,23,0,0);body.Children.Add(buttons);
    var app=(Manager)Owner;app.editing=true;try{ShowDialog();}finally{app.editing=false;app.Draw();}
@@ -140,60 +140,60 @@ public partial class Manager:Window {
  }
  void Edit(Account a){
   Account created=null;
-  var d=new Dialog(this,a==null?"Добавить аккаунт":"Изменить аккаунт");
-  var name=d.Field("Как назвать аккаунт?",a==null?"":a.Name);
-  var plan=d.Field("Тариф или рабочее пространство",a==null?"":a.Plan);
-  var hint=T(a==null?"Войдите в ChatGPT для Windows в новом профиле.":"Имя и тариф изменятся только в GPT Manager.",13,muted);hint.Margin=new Thickness(0,15,0,0);d.body.Children.Add(hint);
-  var keep=Setting("Не закрывать окно","Оставлять открытым при любом переключении.",a!=null&&a.KeepOpen,delegate{});
-  var skip=Setting("Только вручную","Не переходить на этот профиль автоматически.",a!=null&&a.SkipAuto,delegate{});
+  var d=new Dialog(this,a==null?Lang.Get("Добавить аккаунт"):Lang.Get("Изменить аккаунт"));
+  var name=d.Field(Lang.Get("Как назвать аккаунт?"),a==null?"":a.Name);
+  var plan=d.Field(Lang.Get("Тариф или рабочее пространство"),a==null?"":a.Plan);
+  var hint=T(a==null?Lang.Get("Войдите в ChatGPT для Windows в новом профиле."):Lang.Get("Имя и тариф изменятся только в GPT Manager."),13,muted);hint.Margin=new Thickness(0,15,0,0);d.body.Children.Add(hint);
+  var keep=Setting(Lang.Get("Не закрывать окно"),Lang.Get("Оставлять открытым при любом переключении."),a!=null&&a.KeepOpen,delegate{});
+  var skip=Setting(Lang.Get("Только вручную"),Lang.Get("Не переходить на этот профиль автоматически."),a!=null&&a.SkipAuto,delegate{});
   d.body.Children.Add(Gap(SettingsPanel(keep,Rule(),skip),0,16));
-  var priority=d.Field("Приоритет в «Умном выборе» · от 0 до 9, выше важнее",(a==null?0:a.Priority).ToString());
-  var leave=d.Field("Автопереход с профиля при остатке, % · 0–99",(a==null?0:a.LeaveAt).ToString());
-  var enter=d.Field("Минимум для автоперехода на профиль, % · 1–100",(a==null?1:a.EnterAt).ToString());
-  d.body.Children.Add(Gap(T("Порог входа должен быть выше порога ухода.",13,muted),0,8));
+  var priority=d.Field(Lang.Get("Приоритет в «Умном выборе» · от 0 до 9, выше важнее"),(a==null?0:a.Priority).ToString());
+  var leave=d.Field(Lang.Get("Автопереход с профиля при остатке, % · 0–99"),(a==null?0:a.LeaveAt).ToString());
+  var enter=d.Field(Lang.Get("Минимум для автоперехода на профиль, % · 1–100"),(a==null?1:a.EnterAt).ToString());
+  d.body.Children.Add(Gap(T(Lang.Get("Порог входа должен быть выше порога ухода."),13,muted),0,8));
   d.Run(()=>{
    int p,l,e;
-   if(!int.TryParse(priority.Text,out p)||p<0||p>9)throw new Exception("Укажите приоритет от 0 до 9.");
+   if(!int.TryParse(priority.Text,out p)||p<0||p>9)throw new Exception(Lang.Get("Укажите приоритет от 0 до 9."));
    if(!int.TryParse(leave.Text,out l)||!int.TryParse(enter.Text,out e)||l<0||e>100||l>=e)
-    throw new Exception("Укажите целые проценты от 0 до 100. Порог входа должен быть выше порога ухода.");
-   var s=name.Text.Trim();if(s.Length==0||accounts.Any(x=>x!=a&&String.Equals(x.Name,s,StringComparison.OrdinalIgnoreCase)))throw new Exception("Укажите уникальное имя профиля.");
+    throw new Exception(Lang.Get("Укажите целые проценты от 0 до 100. Порог входа должен быть выше порога ухода."));
+   var s=name.Text.Trim();if(s.Length==0||accounts.Any(x=>x!=a&&String.Equals(x.Name,s,StringComparison.OrdinalIgnoreCase)))throw new Exception(Lang.Get("Укажите уникальное имя профиля."));
    var item=a??new Account();item.Name=s;item.Plan=plan.Text.Trim()==""?"Тариф не указан":plan.Text.Trim();
    item.KeepOpen=keep.IsChecked==true;item.SkipAuto=skip.IsChecked==true;
    item.Priority=p;item.LeaveAt=l;item.EnterAt=e;
    if(a==null){accounts.Add(item);created=item;}Save();
 
-  },a==null?null:(Action)(()=>{accounts.Remove(a);Save();ForgetUsage(a);}),a==null?"Создать и войти":"Сохранить");
+  },a==null?null:(Action)(()=>{accounts.Remove(a);Save();ForgetUsage(a);}),a==null?Lang.Get("Создать и войти"):Lang.Get("Сохранить"));
   if(created!=null)Open(created);
  }
  void Limit(Account a,Quota q){
-  var d=new Dialog(this,"Лимит · "+a.Name);
-  var label=d.Field("Модель или период",q==null?"Основной":q.Label);
-  var left=d.Field("Осталось, %   ·   оставьте пустым, если неизвестно",q==null||q.Value<0?"":q.Value.ToString());
-  var reset=d.Field("Местное время сброса   ·   19:30 или 25.12.2026 19:30",q==null||q.Expired||q.Reset==default(DateTime)?"":q.Reset.ToString("dd.MM.yyyy HH:mm"));
+  var d=new Dialog(this,Lang.Get("Лимит · ")+a.Name);
+  var label=d.Field(Lang.Get("Модель или период"),q==null?Lang.Get("Основной"):q.Label);
+  var left=d.Field(Lang.Get("Осталось, %   ·   оставьте пустым, если неизвестно"),q==null||q.Value<0?"":q.Value.ToString());
+  var reset=d.Field(Lang.Get("Местное время сброса   ·   19:30 или 25.12.2026 19:30"),q==null||q.Expired||q.Reset==default(DateTime)?"":q.Reset.ToString("dd.MM.yyyy HH:mm"));
   var quick=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(-8,12,0,8)};
-  foreach(int hours in new[]{1,3,5,24})quick.Children.Add(Btn("+"+hours+" ч",()=>reset.Text=DateTime.Now.AddHours(hours).ToString("dd.MM.yyyy HH:mm")));
-  quick.Children.Add(Btn("Очистить",()=>reset.Clear()));d.body.Children.Add(quick);
-  var paste=Btn("Вставить из буфера",()=>{
+  foreach(int hours in new[]{1,3,5,24})quick.Children.Add(Btn("+"+hours+Lang.Get(" ч"),()=>reset.Text=DateTime.Now.AddHours(hours).ToString("dd.MM.yyyy HH:mm")));
+  quick.Children.Add(Btn(Lang.Get("Очистить"),()=>reset.Clear()));d.body.Children.Add(quick);
+  var paste=Btn(Lang.Get("Вставить из буфера"),()=>{
    string time;left.Text=Quota.Parse(Clipboard.GetText(),out time);reset.Text=time;
-   MessageBox.Show(d,"Проверьте остаток и время перед сохранением. Процент без подписи считается остатком."+(time==""?" Время не распознано. Введите его вручную.":""),"Импорт");
+   MessageBox.Show(d,Lang.Get("Проверьте остаток и время перед сохранением. Процент без подписи считается остатком.")+(time==""?Lang.Get(" Время не распознано. Введите его вручную."):""),Lang.Get("Импорт"));
   });paste.HorizontalAlignment=HorizontalAlignment.Left;paste.Margin=new Thickness(0,15,0,8);d.body.Children.Add(paste);
-  var hint=T("Скопируйте один лимит из настроек ChatGPT, например «Осталось 35%. Сброс через 2 ч 15 мин». Если сегодня это время уже прошло, сброс назначится на завтра.",13,muted);hint.TextWrapping=TextWrapping.Wrap;d.body.Children.Add(hint);
+  var hint=T(Lang.Get("Скопируйте один лимит из настроек ChatGPT, например «Осталось 35%. Сброс через 2 ч 15 мин». Если сегодня это время уже прошло, сброс назначится на завтра."),13,muted);hint.TextWrapping=TextWrapping.Wrap;d.body.Children.Add(hint);
   d.Run(()=>{
-   int n=-1;if(left.Text.Trim()!=""&&(!int.TryParse(left.Text.Trim().TrimEnd('%'),out n)||n<0||n>100))throw new Exception("Остаток — целое число от 0 до 100.");
+   int n=-1;if(left.Text.Trim()!=""&&(!int.TryParse(left.Text.Trim().TrimEnd('%'),out n)||n<0||n>100))throw new Exception(Lang.Get("Остаток — целое число от 0 до 100."));
    var date=Quota.Read(reset.Text);var s=label.Text.Trim();
-   if(s==""||a.Limits.Any(x=>x!=q&&String.Equals(x.Label,s,StringComparison.OrdinalIgnoreCase)))throw new Exception("Введите уникальное название лимита.");
+   if(s==""||a.Limits.Any(x=>x!=q&&String.Equals(x.Label,s,StringComparison.OrdinalIgnoreCase)))throw new Exception(Lang.Get("Введите уникальное название лимита."));
    var item=q??new Quota();item.Label=s;item.Left=n;item.Reset=date;item.Updated=DateTime.Now;if(q==null)a.Limits.Add(item);Save();
-  },q==null?null:(Action)(()=>{a.Limits.Remove(q);Save();}),"Сохранить");
+  },q==null?null:(Action)(()=>{a.Limits.Remove(q);Save();}),Lang.Get("Сохранить"));
  }
  static void Check(bool ok){if(!ok)throw new Exception("Test failed");}
  void Test(){
   TestUpdates();
-  TestPreferences();TestProjects();TestUsage();TestAppearance();
+  TestPreferences();TestProjects();TestUsage();TestAppearance();TestLanguage();
   string t;Check(Quota.Parse("Использовано 32% сброс через 2 ч 15 мин",out t)=="68"&&Math.Abs((Quota.Read(t)-DateTime.Now).TotalMinutes-135)<1.1);
   Check(Quota.Parse("40% left resets 9:30 PM",out t)=="40"&&Quota.Read(t).Hour==21);
   Check(Quota.Parse("Осталось 5%. Сброс в 19:30",out t)=="5"&&Quota.Read(t).Hour==19);
   bool rejected=false;try{Quota.Parse("10% 22%",out t);}catch{rejected=true;}Check(rejected);
-  var a=new Account{Name="Личный",Plan="Plus"};var b=new Account{Name="Рабочий",Plan="Business"};accounts.Add(a);accounts.Add(b);
+  var a=new Account{Name=Lang.Get("Личный"),Plan="Plus"};var b=new Account{Name=Lang.Get("Рабочий"),Plan="Business"};accounts.Add(a);accounts.Add(b);
   var q=new Quota{Left=70,Reset=DateTime.Now.AddHours(3)};a.Limits.Add(q);Check(Next()==a);q.Left=0;Check(Next()==b);active=b.Id;Check(Next()==null);Check(Next(a.Id)==b);q.Reset=DateTime.Now.AddMinutes(-1);Check(Next()==a&&q.Value==-1);
   Save();Save();Check(new Manager().accounts[0].Limits[0].Left==0);
   Draw();Measure(new Size(920,740));Arrange(new Rect(0,0,920,740));UpdateLayout();
@@ -213,7 +213,7 @@ public partial class Manager:Window {
     UseShellExecute=true,Verb="runas",WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory
    }))return child!=null;
   }catch(System.ComponentModel.Win32Exception e){
-   if(e.NativeErrorCode!=1223)MessageBox.Show("Запуск от имени администратора не удался. Менеджер продолжит работу с обычными правами.\n"+e.Message,"GPT Manager");
+   if(e.NativeErrorCode!=1223)MessageBox.Show(Lang.Get("Запуск от имени администратора не удался. Менеджер продолжит работу с обычными правами.\n")+e.Message,"GPT Manager");
    return false;
   }
  }
@@ -229,6 +229,7 @@ public partial class Manager:Window {
      mutex.ReleaseMutex();
      if(StartAsAdmin()||!mutex.WaitOne(0))return 0;
     }
+    LoadLanguage();
     var application=new Application();
     var manager=new Manager();
     manager.Loaded+=manager.StartUpdates;

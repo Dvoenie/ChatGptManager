@@ -48,7 +48,7 @@ public partial class Manager {
         }catch(Exception){projectError=true;}
     }
     void StoreProjects(List<Project> items,string selected){
-        if(projectError)throw new IOException("Проверьте Data\\projects.json и его резервную копию.");
+        if(projectError)throw new IOException(Lang.Get("Проверьте Data\\projects.json и его резервную копию."));
         var backup=Path.Combine(root,"accounts.before-projects.xml");
         if(!File.Exists(backup)&&File.Exists(file))File.Copy(file,backup);
         var list=new ProjectList{Items=items,Selected=selected};
@@ -64,7 +64,7 @@ public partial class Manager {
     }
     void AddFolder(string path){
         if(!Directory.Exists(path)||path.StartsWith(@"\\")||!Path.IsPathRooted(path))
-            throw new IOException("Выберите доступную локальную папку.");
+            throw new IOException(Lang.Get("Выберите доступную локальную папку."));
         var folder=new DirectoryInfo(path).FullName;
         var list=projects.Items.ToList();
         var p=list.FirstOrDefault(x=>String.Equals(x.Folder.TrimEnd('\\'),folder.TrimEnd('\\'),StringComparison.OrdinalIgnoreCase));
@@ -72,7 +72,7 @@ public partial class Manager {
         StoreProjects(list,p.Id);
     }
     void PickProject(){
-        using(var dialog=new Forms.FolderBrowserDialog{Description="Выберите папку проекта для всех профилей",ShowNewFolderButton=false}){
+        using(var dialog=new Forms.FolderBrowserDialog{Description=Lang.Get("Выберите папку проекта для всех профилей"),ShowNewFolderButton=false}){
             editing=true;
             try{if(dialog.ShowDialog()!=Forms.DialogResult.OK)return;AddFolder(dialog.SelectedPath);}
             finally{editing=false;}
@@ -80,69 +80,69 @@ public partial class Manager {
         Draw();
     }
     void EditNote(Project p){
-        var d=new Dialog(this,"Контекст · "+ProjectName(p));
-        d.body.Children.Add(Gap(Hint("Запишите цель, что уже сделано и следующий шаг. Заметка общая для ваших аккаунтов. Не указывайте пароли и ключи."),0,12));
-        var box=d.Field("Заметка для продолжения",Note(p));
+        var d=new Dialog(this,Lang.Get("Контекст · ")+ProjectName(p));
+        d.body.Children.Add(Gap(Hint(Lang.Get("Запишите цель, что уже сделано и следующий шаг. Заметка общая для ваших аккаунтов. Не указывайте пароли и ключи.")),0,12));
+        var box=d.Field(Lang.Get("Заметка для продолжения"),Note(p));
         box.MaxLength=16000;box.Height=200;box.AcceptsReturn=true;box.TextWrapping=TextWrapping.Wrap;
         box.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
-        d.Run(()=>WriteLocal(NoteFile(p),box.Text.Trim()),null,"Сохранить");
+        d.Run(()=>WriteLocal(NoteFile(p),box.Text.Trim()),null,Lang.Get("Сохранить"));
     }
     static string Draft(Project p,bool inline){
-        string text="Продолжим работу с проектом "+p.Folder+". Сверь текущее состояние файлов с инструкциями AGENTS.md, если они есть. Если это Git-репозиторий, проверь изменения через git status и git diff.";
-        if(!File.Exists(NoteFile(p))||new FileInfo(NoteFile(p)).Length==0)return text+" Уточни следующий шаг.";
-        return text+(inline?"\n\nКонтекст работы:\n"+Note(p):" Прочитай мою заметку о ходе работы из файла "+NoteFile(p)+". Если файл недоступен, попроси меня вставить заметку.");
+        string text=Lang.Get("Продолжим работу с проектом ")+p.Folder+Lang.Get(". Сверь текущее состояние файлов с инструкциями AGENTS.md, если они есть. Если это Git-репозиторий, проверь изменения через git status и git diff.");
+        if(!File.Exists(NoteFile(p))||new FileInfo(NoteFile(p)).Length==0)return text+Lang.Get(" Уточни следующий шаг.");
+        return text+(inline?Lang.Get("\n\nКонтекст работы:\n")+Note(p):Lang.Get(" Прочитай мою заметку о ходе работы из файла ")+NoteFile(p)+Lang.Get(". Если файл недоступен, попроси меня вставить заметку."));
     }
     static string ProjectLink(Project p){
-        if(!Directory.Exists(p.Folder))throw new IOException("Папка проекта недоступна. Выберите другую папку или отключите общий проект.");
+        if(!Directory.Exists(p.Folder))throw new IOException(Lang.Get("Папка проекта недоступна. Выберите другую папку или отключите общий проект."));
         return "codex://threads/new?path="+Uri.EscapeDataString(p.Folder)+"&prompt="+Uri.EscapeDataString(Draft(p,false));
     }
     void CopyNote(Project p){
         Clipboard.SetText(Draft(p,true));
-        notice.Text="Контекст скопирован. Вставьте в новый чат.";
+        notice.Text=Lang.Get("Контекст скопирован. Вставьте в новый чат.");
     }
     void ShowProjects(){page=1;section=4;scroll.ScrollToTop();Draw();}
     void ProjectBar(){
         var p=SelectedProject;
         if(p==null){
-            var pick=Btn("Общие проекты",ShowProjects,false,soft,folderIcon,null,true);
+            var pick=Btn(Lang.Get("Общие проекты"),ShowProjects,false,soft,folderIcon,null,true);
             pick.HorizontalAlignment=HorizontalAlignment.Left;pick.Margin=new Thickness(0,8,0,0);
             rows.Children.Add(pick);return;
         }
         var choose=Btn(ProjectName(p),ShowProjects,false,gold,folderIcon,p.Folder,true);
         choose.HorizontalAlignment=HorizontalAlignment.Left;choose.MaxWidth=240;choose.Margin=new Thickness(0);
-        var draft=Btn("Контекст",()=>EditNote(p),false,soft,pencil);
-        var copy=Btn("",()=>CopyNote(p),false,soft,"M8 8 H20 V21 H8 Z M4 16 H3 V3 H15 V5","Скопировать контекст");
-        var start=Btn("Продолжить",()=>{
+        var draft=Btn(Lang.Get("Контекст"),()=>EditNote(p),false,soft,pencil);
+        var copy=Btn("",()=>CopyNote(p),false,soft,"M8 8 H20 V21 H8 Z M4 16 H3 V3 H15 V5",Lang.Get("Скопировать контекст"));
+        var start=Btn(Lang.Get("Продолжить"),()=>{
             var a=accounts.FirstOrDefault(x=>x.Id==active);
             if(external!=null)Process.Start(new ProcessStartInfo(ProjectLink(p)){UseShellExecute=true});
             else if(a!=null)Open(a,false,true);
-            else notice.Text="Выберите аккаунт на карточке";
-        },false,ink,arrow,"Новый чат в выбранной папке");
+            else notice.Text=Lang.Get("Выберите аккаунт на карточке");
+        },false,ink,arrow,Lang.Get("Новый чат в выбранной папке"));
         start.IsEnabled=external!=null||accounts.Any(x=>x.Id==active);
         var bar=Wrap(Row(choose,draft,copy,start),panel,10,new Thickness(6,5,10,5));
         rows.Children.Add(Gap(bar,0,12));
     }
     void ProjectSettings(){
-        Heading("Общие проекты");
-        if(projectError){rows.Children.Add(Hint("Не удалось прочитать Data\\projects.json. Проверьте копию projects.json.bak."));return;}
-        rows.Children.Add(Hint("При смене профиля менеджер попросит Codex открыть новый чат в выбранной папке. Проверьте аккаунт и черновик перед отправкой. История остаётся в исходном профиле."));
-        var add=Btn("Добавить папку",PickProject,true,null,plus);
-        var off=Btn("Отключить",()=>{StoreProjects(projects.Items,"");Draw();});
+        Heading(Lang.Get("Общие проекты"));
+        if(projectError){rows.Children.Add(Hint(Lang.Get("Не удалось прочитать Data\\projects.json. Проверьте копию projects.json.bak.")));return;}
+        rows.Children.Add(Hint(Lang.Get("При смене профиля менеджер попросит Codex открыть новый чат в выбранной папке. Проверьте аккаунт и черновик перед отправкой. История остаётся в исходном профиле.")));
+        var add=Btn(Lang.Get("Добавить папку"),PickProject,true,null,plus);
+        var off=Btn(Lang.Get("Отключить"),()=>{StoreProjects(projects.Items,"");Draw();});
         off.IsEnabled=SelectedProject!=null;
-        rows.Children.Add(Gap(Row(T(SelectedProject==null?"Отключено":"Выбрана одна папка",13,muted),off,add),0,16,0,8));
+        rows.Children.Add(Gap(Row(T(SelectedProject==null?Lang.Get("Отключено"):Lang.Get("Выбрана одна папка"),13,muted),off,add),0,16,0,8));
         foreach(var p in projects.Items){
             bool current=p==SelectedProject;
-            var choose=Btn(current?"Выбран":"Выбрать",()=>{StoreProjects(projects.Items,p.Id);Draw();},false,current?gold:soft,current?tick:null);
+            var choose=Btn(current?Lang.Get("Выбран"):Lang.Get("Выбрать"),()=>{StoreProjects(projects.Items,p.Id);Draw();},false,current?gold:soft,current?tick:null);
             choose.IsEnabled=!current;
-            var edit=Btn("",()=>EditNote(p),false,soft,pencil,"Изменить заметку");
+            var edit=Btn("",()=>EditNote(p),false,soft,pencil,Lang.Get("Изменить заметку"));
             var remove=Btn("",()=>{
-                if(MessageBox.Show(this,"Убрать папку из списка? Файлы проекта и заметка сохранятся.","Общие проекты",MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
+                if(MessageBox.Show(this,Lang.Get("Убрать папку из списка? Файлы проекта и заметка сохранятся."),Lang.Get("Общие проекты"),MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
                 StoreProjects(projects.Items.Where(x=>x!=p).ToList(),current?"":projects.Selected);Draw();
-            },false,muted,"M6 6 L18 18 M6 18 L18 6","Убрать из списка");
+            },false,muted,"M6 6 L18 18 M6 18 L18 6",Lang.Get("Убрать из списка"));
             var label=Stack(T(ProjectName(p),15,current?gold:ink,true),Gap(T(p.Folder,12,muted),0,4));label.ToolTip=p.Folder;
             rows.Children.Add(Gap(SettingsPanel(Gap(Row(label,choose,edit,remove),0,12,0,12)),0,8));
         }
-        rows.Children.Add(Gap(Hint("Заметки хранятся в Data\\Projects рядом с менеджером. Если Codex не открыл папку, откройте её вручную и вставьте контекст кнопкой копирования на вкладке «Аккаунты»."),0,16));
+        rows.Children.Add(Gap(Hint(Lang.Get("Заметки хранятся в Data\\Projects рядом с менеджером. Если Codex не открыл папку, откройте её вручную и вставьте контекст кнопкой копирования на вкладке «Аккаунты».")),0,16));
     }
     void TestProjects(){
         var app=new Manager();

@@ -21,9 +21,10 @@ public partial class Manager {
         b.Freeze();
         return b;
     }
+    static readonly FontFamily InterfaceFont=new FontFamily("Calibri, Segoe UI");
     static TextBlock T(string s,double size=14,string c=ink,bool bold=false){
-        var t=new TextBlock{Text=s,FontSize=size,Foreground=B(c),
-            FontWeight=bold?FontWeights.SemiBold:FontWeights.Normal,
+        var t=new TextBlock{Text=s,FontFamily=InterfaceFont,FontSize=size<=15?size+1.5:size+1,Foreground=B(c),
+            FontWeight=bold&&size>=15?FontWeights.SemiBold:FontWeights.Normal,
             VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
         System.Windows.Documents.Typography.SetNumeralAlignment(t,FontNumeralAlignment.Tabular);
         return t;
@@ -93,6 +94,9 @@ public partial class Manager {
     [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd,int attr,ref int value,int size);
     static void Theme(Window win){
+        win.FontFamily=InterfaceFont;
+        TextOptions.SetTextFormattingMode(win,TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(win,TextRenderingMode.Grayscale);
         win.SourceInitialized+=delegate{
             int dark=1;
             var handle=new System.Windows.Interop.WindowInteropHelper(win).Handle;
@@ -153,11 +157,10 @@ public partial class Manager {
     }
     TextBlock shortcut=T("",13,muted);
     void Layout(){
-        Theme(this);Title="GPT Manager";Background=B(bg);FontFamily=new FontFamily("Segoe UI");
+        Theme(this);Title="GPT Manager";Background=B(bg);
         Icon=marks.OrderByDescending(f=>f.PixelWidth).FirstOrDefault();
-        Width=1000;Height=Math.Min(620,SystemParameters.WorkArea.Height);MinWidth=780;MinHeight=510;
+        Width=Math.Min(1060,SystemParameters.WorkArea.Width);Height=Math.Min(680,SystemParameters.WorkArea.Height);MinWidth=780;MinHeight=510;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;UseLayoutRounding=true;
-        TextOptions.SetTextFormattingMode(this,TextFormattingMode.Display);
         WindowStyle=WindowStyle.None;
         System.Windows.Shell.WindowChrome.SetWindowChrome(this,new System.Windows.Shell.WindowChrome{
             CaptionHeight=52,ResizeBorderThickness=new Thickness(6),GlassFrameThickness=new Thickness(0),
@@ -166,8 +169,8 @@ public partial class Manager {
         var brand=new StackPanel{Orientation=Orientation.Horizontal};
         brand.Children.Add(Logo(32));brand.Children.Add(Gap(T("GPT Manager",17,ink,true),10));
         System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(navigation,true);
-        var minimise=Btn("",()=>WindowState=WindowState.Minimized,false,muted,"M5 12 H19","Свернуть",true);
-        var close=Btn("",Close,false,muted,"M7 7 L17 17 M17 7 L7 17","Закрыть",true);
+        var minimise=Btn("",()=>WindowState=WindowState.Minimized,false,muted,"M5 12 H19",Lang.Get("Свернуть"),true);
+        var close=Btn("",Close,false,muted,"M7 7 L17 17 M17 7 L7 17",Lang.Get("Закрыть"),true);
         foreach(var b in new[]{minimise,close}){
             b.Margin=new Thickness(0);System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(b,true);
         }
@@ -192,8 +195,8 @@ public partial class Manager {
         navigation.Children.Clear();
         for(int i=0;i<pages.Length;i++){
             int index=i;bool selected=i==page;
-            var b=Btn(pages[i],()=>Navigate(index),false,selected?ink:soft,null,null,true);
-            b.Content=WithIcon(symbols[i],T(pages[i],14,selected?ink:soft,selected),selected?gold:muted,17);
+            var b=Btn(Lang.Get(pages[i]),()=>Navigate(index),false,selected?ink:soft,null,null,true);
+            b.Content=WithIcon(symbols[i],T(Lang.Get(pages[i]),14,selected?ink:soft,selected),selected?gold:muted,17);
             b.Margin=new Thickness(0);b.Padding=new Thickness(17,0,17,0);b.Height=61;
             var wrap=Gap(b);
             if(selected){wrap.BorderBrush=B(gold);wrap.BorderThickness=new Thickness(0,0,0,2);}
@@ -215,7 +218,7 @@ public partial class Manager {
         return g;
     }
     static TextBlock Paragraph(string text){
-        var t=T(text,13,soft);t.TextWrapping=TextWrapping.Wrap;t.LineHeight=21;return t;
+        var t=T(text,13,soft);t.TextWrapping=TextWrapping.Wrap;t.LineHeight=22;return t;
     }
     UIElement Callout(string text){
         var el=Gap(Paragraph(text),0,12,0,12);
@@ -242,22 +245,22 @@ public partial class Manager {
     }
     static string Tint(int n){return n<0?muted:n<=20?red:n<=50?amber:green;}
     UIElement LimitBlock(Account a,Quota q){
-        var period=q.Label.StartsWith("Codex · ")?q.Label.Substring(8):q.Label;
-        var label=T(period=="неделя"?"Неделя":period=="5 ч"?"5 часов":period,13,soft);
-        label.ToolTip=q.Label;
+        var period=ShortPeriod(q);
+        var label=T(period=="неделя"?Lang.Get("Неделя"):period=="5 ч"?Lang.Get("5 часов"):period,13,soft);
+        label.ToolTip=(q.Automatic?Lang.Period(q.Label):q.Label);
         var amount=T(q.Value<0?"—":q.Value+"%",23,q.Value==0?red:ink,true);
         var meter=Meter(q.Value,Tint(q.Value));meter.Height=9;
         var time=T("",13,muted);
         Action update=()=>{
-            time.Text=q.Expired?"Проверьте остаток":q.Reset==default(DateTime)?"Сброс не указан":
-                "Сброс "+(q.Reset.Date==DateTime.Today?"сегодня":q.Reset.ToString("dd MMM",new System.Globalization.CultureInfo("ru-RU")))+" в "+q.Reset.ToString("HH:mm");
-            time.ToolTip=q.Time()+"\nОбновлено "+q.Updated.ToString("dd.MM в HH:mm");
+            time.Text=q.Expired?Lang.Get("Проверьте остаток"):q.Reset==default(DateTime)?Lang.Get("Сброс не указан"):
+                Lang.Get("Сброс ")+(q.Reset.Date==DateTime.Today?Lang.Get("сегодня"):q.Reset.ToString("dd MMM",new System.Globalization.CultureInfo(Lang.English?"en-US":"ru-RU")))+Lang.Get(" в ")+q.Reset.ToString("HH:mm");
+            time.ToolTip=q.Time()+Lang.Get("\nОбновлено ")+q.Updated.ToString(Lang.Get("dd.MM в HH:mm"));
         };
         update();ticks.Add(update);
         var block=Stack(Row(label,amount),meter,Gap(time,0,7));
         if(!q.Automatic){
-            var edit=Btn("Изменить",()=>Limit(a,q),false,soft,pencil,null,true);
-            var zero=Btn("0% и перейти",()=>{
+            var edit=Btn(Lang.Get("Изменить"),()=>Limit(a,q),false,soft,pencil,null,true);
+            var zero=Btn(Lang.Get("0% и перейти"),()=>{
                 q.Left=0;if(q.Expired)q.Reset=default(DateTime);
                 q.Updated=DateTime.Now;Save();Draw();var next=Next(a.Id);if(next!=null)Open(next);
             },false,soft,null,null,true);
@@ -272,60 +275,91 @@ public partial class Manager {
         letter.HorizontalAlignment=HorizontalAlignment.Center;
         var avatar=Wrap(letter,current?SelectedTone:"#383938",22,new Thickness(0));avatar.Width=avatar.Height=42;
         var title=T(a.Name,17,ink,true);title.ToolTip=a.Name;
-        var meta=T(a.Tariff+(a.Masked==""?"":" · "+a.Masked),13,muted);meta.ToolTip=a.Tariff+" · "+a.Login;
+        var meta=T(DisplayTariff(a)+(a.Masked==""?"":" · "+a.Masked),13,muted);meta.ToolTip=DisplayTariff(a)+" · "+Lang.Get(a.Login);
         var identity=new DockPanel();identity.Children.Add(Gap(avatar,0,0,12));identity.Children.Add(Stack(title,Gap(meta,0,2)));
         var saved=outside?accounts.FirstOrDefault(x=>x.Id==active):a;
-        var edit=Btn("",()=>Edit(saved),false,muted,pencil,"Изменить аккаунт",true);
-        var add=Btn("",()=>Limit(saved,null),false,muted,plus,"Добавить лимит чата",true);
+        var edit=Btn("",()=>Edit(saved),false,muted,pencil,Lang.Get("Изменить аккаунт"),true);
+        var add=Btn("",()=>Limit(saved,null),false,muted,plus,Lang.Get("Добавить лимит чата"),true);
         foreach(var b in new[]{edit,add}){b.Margin=new Thickness(0);b.Padding=new Thickness(4);b.Height=30;}
         var body=Stack(saved==null?(UIElement)identity:Row(identity,edit,add),Gap(Rule(),0,19));
-        if(outside)body.Children.Add(Gap(T("Открыт вне менеджера",13,gold,true),0,10));
-        if(a.Unresponsive)body.Children.Add(Gap(T("Окно не отвечает",13,red,true),0,10));
+        if(outside)body.Children.Add(Gap(T(Lang.Get("Открыт вне менеджера"),13,gold,true),0,10));
+        if(a.Unresponsive)body.Children.Add(Gap(T(Lang.Get("Окно не отвечает"),13,red,true),0,10));
         if(!outside&&(a.KeepOpen||a.SkipAuto))
-            body.Children.Add(Gap(T(a.KeepOpen?(a.SkipAuto?"Защищён · Только вручную":"Защищён от закрытия"):"Только вручную",13,gold,true),0,10));
+            body.Children.Add(Gap(T(a.KeepOpen?(a.SkipAuto?Lang.Get("Защищён · Только вручную"):Lang.Get("Защищён от закрытия")):Lang.Get("Только вручную"),13,gold,true),0,10));
         if(a.Desktop&&a.Login!="Вход выполнен"&&a.Login!="Не проверен")
-            body.Children.Add(Gap(Paragraph(a.Login+(a.Login=="Ошибка связи"?" · Данные могут устареть":"")),0,10));
+            body.Children.Add(Gap(Paragraph(Lang.Get(a.Login)+(a.Login=="Ошибка связи"?Lang.Get(" · Данные могут устареть"):"")),0,10));
         if(!outside&&a.Limits.Count==0){
-            body.Children.Add(Gap(Paragraph(a.Desktop?"После входа нажмите «Проверить». Здесь появятся остатки Codex и время сброса.":"Войдите в ChatGPT для Windows, чтобы увидеть лимиты Codex."),0,20,0,18));
+            body.Children.Add(Gap(Paragraph(a.Desktop?Lang.Get("После входа нажмите «Проверить». Здесь появятся остатки Codex и время сброса."):Lang.Get("Войдите в ChatGPT для Windows, чтобы увидеть лимиты Codex.")),0,20,0,18));
         }
         foreach(var q in a.Limits)body.Children.Add(Gap(LimitBlock(a,q),0,14));
         if(outside&&saved!=null)
             foreach(var q in saved.Limits.Where(x=>!x.Automatic))body.Children.Add(Gap(LimitBlock(saved,q),0,14));
         bool login=!a.Desktop||a.Login=="Нужен вход",zero=a.Remaining==-2;
-        string caption=login?"Войти":zero?"Лимит исчерпан":current?"Текущий":"Переключить";
+        string caption=login?Lang.Get("Войти"):zero?Lang.Get("Лимит исчерпан"):current?Lang.Get("Текущий"):Lang.Get("Переключить");
         var open=Btn(caption,()=>Open(a),login||(!zero&&!current),login?null:zero?red:current?gold:null,
-            login?arrow:zero?clock:current?tick:swap,"Открыть профиль «"+a.Name+"»",!login&&(current||zero));
-        if(outside)open=Btn(a.Email==""?"Показать окно":"Текущий · Показать",FocusExternal,false,gold,tick,"Показать открытое окно Codex",true);
+            login?arrow:zero?clock:current?tick:swap,Lang.Get("Открыть профиль «")+a.Name+"»",!login&&(current||zero));
+        if(outside)open=Btn(a.Email==""?Lang.Get("Показать окно"):Lang.Get("Текущий · Показать"),FocusExternal,false,gold,tick,Lang.Get("Показать открытое окно Codex"),true);
         open.Margin=new Thickness(0,20,0,0);open.Height=38;
         var dock=new DockPanel();DockPanel.SetDock(open,Dock.Bottom);dock.Children.Add(open);dock.Children.Add(body);
         var card=Wrap(dock,panel,14,new Thickness(20));card.BorderBrush=B(current?gold:"#353635");card.BorderThickness=new Thickness(1);
         if(current)card.Background=Blend(SelectedTone,panel);
         return Gap(card,6,6,6,6);
     }
+    int balanceFilter;
+    static int BalanceGroup(Account a){
+        int n=a.Remaining;
+        return n==-2?2:n>0?1:3;
+    }
+    Account[] FilterAccounts(){
+        var all=DisplayAccounts().ToArray();
+        var counts=new int[]{all.Length,0,0,0};
+        foreach(var a in all)counts[BalanceGroup(a)]++;
+        if(counts[balanceFilter]==0)balanceFilter=0;
+        string[] labels={"Все","С остатком","Исчерпан лимит","Неизвестно"};
+        string[] indicators={gold,green,red,muted};
+        var bar=new WrapPanel();
+        for(int i=0;i<labels.Length;i++){
+            int selected=i;
+            bool chosen=i==balanceFilter;
+            var title=Lang.Get(labels[i]);
+            var button=Btn(title,()=>{balanceFilter=selected;expanded=null;Draw();},false,null,null,null,true);
+            button.Content=Row(T(title,13,chosen?ink:soft,chosen),Gap(T(counts[i].ToString(),13,indicators[i],true),9));
+            button.Height=30;button.Margin=new Thickness(0,0,6,0);
+            if(chosen)button.Background=B(SelectedTone);
+            button.IsEnabled=counts[i]!=0;
+            if(!button.IsEnabled)button.Opacity=.6;
+            bar.Children.Add(button);
+        }
+        rows.Children.Add(Gap(bar,0,12));
+        return all.Where(a=>balanceFilter==0||BalanceGroup(a)==balanceFilter).ToArray();
+    }
     void Overview(){
-        var status=Btn(Auto?"Автопереход включён":"Автопереход выключен",()=>Flip(toggleFile),false,soft,bolt,"Включить или выключить автопереход",true);
-        status.Content=WithIcon(bolt,T(Auto?"Автопереход включён":"Автопереход выключен",13,soft),Auto?gold:muted);
-        var refresh=Btn("",Poll,false,soft,"M21 5 V11 H15 M20 10 A8 8 0 1 0 19 17","Проверить лимиты",true);
-        var back=Btn("",Back,false,soft,backIcon,"Вернуться к предыдущему аккаунту",true);
+        var status=Btn(Auto?Lang.Get("Автопереход включён"):Lang.Get("Автопереход выключен"),()=>Flip(toggleFile),false,soft,bolt,Lang.Get("Включить или выключить автопереход"),true);
+        status.Content=WithIcon(bolt,T(Auto?Lang.Get("Автопереход включён"):Lang.Get("Автопереход выключен"),13,soft),Auto?gold:muted);
+        var refresh=Btn("",Poll,false,soft,"M21 5 V11 H15 M20 10 A8 8 0 1 0 19 17",Lang.Get("Проверить лимиты"),true);
+        var back=Btn("",Back,false,soft,backIcon,Lang.Get("Вернуться к предыдущему аккаунту"),true);
         back.IsEnabled=Previous()!=null;back.Opacity=back.IsEnabled?1:0.35;
-        var add=Btn("Добавить",()=>Edit(null),false,ink,plus);
+        var add=Btn(Lang.Get("Добавить"),()=>Edit(null),false,ink,plus);
         if(accounts.Count==0&&external==null){
-            rows.Children.Add(Row(T("Аккаунты",25,ink,true),status));
-            var intro=Stack(T("Добавьте первый аккаунт",20,ink,true),
-                Gap(Paragraph("Войдите в ChatGPT для Windows. После входа здесь появятся тариф, остаток Codex и время сброса."),0,10,0,22));
-            var start=Btn("Добавить аккаунт",()=>Edit(null),true,null,plus);start.Margin=new Thickness(0);start.HorizontalAlignment=HorizontalAlignment.Left;
+            rows.Children.Add(Row(T(Lang.Get("Аккаунты"),25,ink,true),status));
+            var intro=Stack(T(Lang.Get("Добавьте первый аккаунт"),20,ink,true),
+                Gap(Paragraph(Lang.Get("Войдите в ChatGPT для Windows. После входа здесь появятся тариф, остаток Codex и время сброса.")),0,10,0,22));
+            var start=Btn(Lang.Get("Добавить аккаунт"),()=>Edit(null),true,null,plus);start.Margin=new Thickness(0);start.HorizontalAlignment=HorizontalAlignment.Left;
             intro.Children.Add(start);
+            intro.Children.Add(Gap(LanguageSelector(),0,16));
+            intro.Children.Add(Hint(Lang.Get("Откройте настройки, чтобы выбрать язык, оформление и правила переключения.")));
             rows.Children.Add(Gap(Wrap(intro,panel,14,new Thickness(28)),0,20));return;
         }
-        var view=Btn("",ToggleCompact,false,compactMode?gold:soft,compactMode?"M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 14 H21 V21 H14 Z":"M3 5 H21 M3 12 H21 M3 19 H21",compactMode?"Показать карточки":"Компактный список",true);
-        rows.Children.Add(Row(T("Аккаунты",25,ink,true),status,back,refresh,view,add));
+        var view=Btn("",ToggleCompact,false,compactMode?gold:soft,compactMode?"M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 14 H21 V21 H14 Z":"M3 5 H21 M3 12 H21 M3 19 H21",compactMode?Lang.Get("Показать карточки"):Lang.Get("Компактный список"),true);
+        rows.Children.Add(Row(T(Lang.Get("Аккаунты"),25,ink,true),status,back,refresh,view,add));
         ProjectBar();
+        var visible=FilterAccounts();
         if(compactMode){
-            rows.Children.Add(Gap(CompactList(),0,14));
+            rows.Children.Add(Gap(CompactList(visible),0,10));
             return;
         }
-        grid=new Grid{Margin=new Thickness(-6,14,-6,0)};columns=0;
-        foreach(var a in DisplayAccounts())grid.Children.Add(Card(a));
+        grid=new Grid{Margin=new Thickness(-6,5,-6,0)};columns=0;
+        foreach(var a in visible)grid.Children.Add(Card(a));
         rows.Children.Add(grid);Reflow();
     }
 
@@ -342,27 +376,33 @@ public partial class Manager {
         SyncExternal();
         RefreshMini();
         ticks.Clear();rows.Children.Clear();state=State();
-        shortcut.Text=hot?"Ctrl + Alt + G    Следующий аккаунт":"Сочетание Ctrl + Alt + G занято";
+        shortcut.Text=hot?Lang.Get("Ctrl + Alt + G    Следующий аккаунт"):Lang.Get("Сочетание Ctrl + Alt + G занято");
         Tabs();grid=null;
         if(page==0)Overview();
         settingsRail.Visibility=page==1?Visibility.Visible:Visibility.Collapsed;
         if(page==1)Preferences();
         if(page==2){
-            rows.Children.Add(T("О приложении",25,ink,true));
-            var brand=new DockPanel();brand.Children.Add(Gap(Logo(64),0,0,18));brand.Children.Add(Stack(T("GPT Manager",22,ink,true),T("Версия "+version+"   ·   Windows",14,muted)));
-            rows.Children.Add(Gap(brand,0,28,0,22));
-            rows.Children.Add(Paragraph("У каждого аккаунта отдельное окно ChatGPT с Codex. Тариф и состояние входа сообщает Codex. При ошибке связи на экране остаются последние данные с отметкой времени."));
-            rows.Children.Add(Callout("Лимиты обычного чата можно добавить вручную через «+» на карточке. Частота обновления Codex задаётся в настройках."));
-            rows.Children.Add(Paragraph("Профили хранятся на этом компьютере. Удаление карточки оставляет данные входа на диске. Перед удалением выйдите из аккаунта в ChatGPT."));
+            rows.Children.Add(T(Lang.Get("О приложении"),25,ink,true));
+            var brand=new DockPanel();brand.Children.Add(Gap(Logo(64),0,0,18));brand.Children.Add(Stack(T("GPT Manager",22,ink,true),T(Lang.Get("Версия ")+version+"   ·   Windows",14,muted)));
+            var site=ActionButton(Lang.Get("Сайт проекта"),()=>OpenProjectSite(false),arrow,true);
+            var report=ActionButton(Lang.Get("Сообщить об ошибке"),()=>OpenProjectSite(true),arrow);
+            rows.Children.Add(Gap(SettingsPanel(Gap(Row(brand,site,Gap(report,8)),0,16,0,16)),0,16,0,18));
+            rows.Children.Add(Paragraph(Lang.Get("У каждого аккаунта отдельное окно ChatGPT с Codex. Тариф и состояние входа сообщает Codex. При ошибке связи на экране остаются последние данные с отметкой времени.")));
+            rows.Children.Add(Callout(Lang.Get("Лимиты обычного чата можно добавить вручную через «+» на карточке. Частота обновления Codex задаётся в настройках.")));
+            rows.Children.Add(Paragraph(Lang.Get("Профили хранятся на этом компьютере. Удаление карточки оставляет данные входа на диске. Перед удалением выйдите из аккаунта в ChatGPT.")));
         }
         RefreshTimes();
+    }
+    static void OpenProjectSite(bool issue){
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+            "https://github.com/"+repo+(issue?"/issues/new":"")){UseShellExecute=true});
     }
     // Render synthetic fixtures only. Preview is reachable exclusively from --test.
     void Preview(){
         Check(marks.Any(x=>x.PixelWidth==16)&&marks.Any(x=>x.PixelWidth==256));
-        hot=true;notice.Text="Добавьте аккаунт";
+        hot=true;notice.Text=Lang.Get("Добавьте аккаунт");
         accounts.Clear();Draw();Capture("welcome",960,664);
-        foreach(var name in new[]{"Рабочий","Личный","Для учёбы"}){
+        foreach(var name in new[]{Lang.Get("Рабочий"),Lang.Get("Личный"),Lang.Get("Для учёбы")}){
             var a=new Account{Desktop=true,Login="Вход выполнен",Name=name,Plan=accounts.Count==0?"Business":"Plus",Opened=DateTime.Now.AddMinutes(-accounts.Count*24)};
             a.Limits.Add(new Quota{Automatic=true,Label="Codex · 5 часов",Left=new[]{64,88,0}[accounts.Count],Reset=DateTime.Now.AddMinutes(85+accounts.Count*42),Updated=DateTime.Now});
             a.Limits.Add(new Quota{Automatic=true,Label="Codex · неделя",Left=new[]{42,75,28}[accounts.Count],Reset=DateTime.Now.AddDays(3+accounts.Count),Updated=DateTime.Now});
@@ -370,8 +410,12 @@ public partial class Manager {
         }
         projects.Items.Add(new Project{Id=Guid.NewGuid().ToString("N"),Folder=@"D:\Projects\Studio"});
         projects.Selected=projects.Items[0].Id;
-        notice.Text="Проверено в "+DateTime.Now.ToString("HH:mm");active=accounts[0].Id;Draw();
-        Capture("dashboard",960,570);Capture("compact",780,510);
+        notice.Text=Lang.Get("Проверено в ")+DateTime.Now.ToString("HH:mm");active=accounts[0].Id;Draw();
+        Capture("dashboard",1060,670);Capture("compact",780,510);
+        balanceFilter=2;Draw();Check(grid.Children.Count==1);
+        balanceFilter=1;Draw();Check(grid.Children.Count==2);
+        balanceFilter=3;Draw();Check(balanceFilter==0&&grid.Children.Count==3);
+        Check(BalanceGroup(new Account())==3);
         PreviewAppearance();
         PreviewUsage(accounts[0]);
         page=1;
@@ -384,11 +428,26 @@ public partial class Manager {
         }
         section=0;
         for(page=1;page<pages.Length;page++){Draw();Capture("page"+page,940,585);}
+        Lang.English=true;
+        foreach(var sample in accounts)sample.Name=Lang.Get(sample.Name);
+        notice.Text=Lang.Get("Проверено в ")+DateTime.Now.ToString("HH:mm");
+        updateStatus=Lang.Get("Автопроверка при запуске");
+        page=0;Draw();Capture("en-dashboard",1060,670);
+        compactMode=true;Draw();Capture("en-list",780,510);compactMode=false;
+        page=2;Draw();Capture("en-about",780,510);
+        page=1;
+        for(section=0;section<settingNames.Length;section++){
+            Draw();Capture("en-settings-"+section,780,510);
+            if(section==5){ScrollToHistory();Capture("en-history",780,510);scroll.ScrollToTop();}
+        }
+        Lang.English=false;page=section=0;
     }
     void Capture(string name,int width,int height){
         CaptureElement(shell,name,width,height);
     }
     void CaptureElement(FrameworkElement element,string name,int width,int height){
+        TextOptions.SetTextFormattingMode(element,TextFormattingMode.Ideal);
+        TextOptions.SetTextRenderingMode(element,TextRenderingMode.Grayscale);
         element.Measure(new Size(width,height));
         element.Arrange(new Rect(0,0,width,height));element.UpdateLayout();
         var image=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);

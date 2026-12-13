@@ -27,7 +27,7 @@ public partial class Manager {
             }catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}
             finally{p.Dispose();}
         }
-        throw new Exception("Запустите ChatGPT для Windows с Codex или включите псевдоним chatgpt-desktop.exe в параметрах Windows.");
+        throw new Exception(Lang.Get("Запустите ChatGPT для Windows с Codex или включите псевдоним chatgpt-desktop.exe в параметрах Windows."));
     }
     static ProcessStartInfo StartInfo(string exe,string dir,bool desktop,bool software=true){
         if(dir==null&&!desktop){
@@ -222,16 +222,16 @@ public partial class Manager {
         return at<1?"":email.Substring(0,1)+"***"+email.Substring(at);
     }
     bool launching,polling;
-    TextBlock notice=T("Лимиты Codex обновляются раз в минуту",13,muted);
+    TextBlock notice=T(Lang.Get("Лимиты Codex обновляются раз в минуту"),13,muted);
     async void Open(Account a,bool automatic=false,bool continueProject=false){
-        if(launching){notice.Text="Дождитесь открытия окна ChatGPT";return;}
+        if(launching){notice.Text=Lang.Get("Дождитесь открытия окна ChatGPT");return;}
         launching=true;launchGeneration++;
-        notice.Text="Открываем «"+a.Name+"»…";
+        notice.Text=Lang.Get("Открываем «")+a.Name+"»…";
         try{
             var project=continueProject||a.Id!=active||external!=null?SelectedProject:null;
             bool missing=project!=null&&!Directory.Exists(project.Folder);
             string link=project==null||missing?null:ProjectLink(project);
-            if(missing&&continueProject)throw new IOException("Папка проекта недоступна. Выберите другую папку в настройках.");
+            if(missing&&continueProject)throw new IOException(Lang.Get("Папка проекта недоступна. Выберите другую папку в настройках."));
             string dir=Profile(a);
             int pid=await Task.Run(()=>Instance(dir,a));
             bool shown=await Reveal(pid,false);
@@ -239,13 +239,13 @@ public partial class Manager {
                 // Forward the deep link to this Electron profile, never to the global protocol handler.
                 using(var relay=Launch(dir,link)){
                     await Task.Delay(350);
-                    if(relay.HasExited&&relay.ExitCode!=0)throw new IOException("Codex не принял ссылку на проект.");
+                    if(relay.HasExited&&relay.ExitCode!=0)throw new IOException(Lang.Get("Codex не принял ссылку на проект."));
                 }
             }
             // Never show a hidden Electron helper window as the profile.
             if(!shown&&FindWindowFor(pid,false)==IntPtr.Zero){
                 // Closing the last window may leave Electron running in the tray.
-                notice.Text="Восстанавливаем окно «"+a.Name+"»…";
+                notice.Text=Lang.Get("Восстанавливаем окно «")+a.Name+"»…";
                 using(var proc=Launch(dir,link)){
                     for(int i=0;i<36&&!shown;i++){
                         await Task.Delay(250);
@@ -265,10 +265,10 @@ public partial class Manager {
                 var h=FindWindowFor(pid,false);
                 if(h!=IntPtr.Zero)FlashWindow(h,true);
                 throw new Exception(h==IntPtr.Zero?
-                    "У профиля нет доступного окна ChatGPT. Откройте ChatGPT из области уведомлений и повторите попытку.":
-                    "Windows не вывела окно на передний план. Выберите подсвеченное окно ChatGPT на панели задач.");
+                    Lang.Get("У профиля нет доступного окна ChatGPT. Откройте ChatGPT из области уведомлений и повторите попытку."):
+                    Lang.Get("Windows не вывела окно на передний план. Выберите подсвеченное окно ChatGPT на панели задач."));
             }
-            if(!await Ready(pid))throw new Exception("Окно ChatGPT не отвечает или потеряло фокус. Другие профили оставлены открытыми. Закройте зависшее окно и повторите запуск.");
+            if(!await Ready(pid))throw new Exception(Lang.Get("Окно ChatGPT не отвечает или потеряло фокус. Другие профили оставлены открытыми. Закройте зависшее окно и повторите запуск."));
             if(!accounts.Contains(a))return;
             using(var running=Process.GetProcessById(pid)){
                 a.DesktopPid=pid;
@@ -280,15 +280,15 @@ public partial class Manager {
             a.Desktop=true;active=a.Id;a.Opened=DateTime.Now;
             Save();Draw();
             int left=continueProject||missing?0:await ClosePreviousWindows(a,pid,automatic);
-            Record(automatic?"Автопереход":"Открытие",a,left==0?"Готово":"Остались окна");
-            if(left>0){notice.Text="Профиль открыт. Не удалось закрыть других окон: "+left;return;}
-            if(missing){notice.Text="Профиль открыт, папка недоступна. Другие окна сохранены.";return;}
-            notice.Text=link==null?"Открыт профиль «"+a.Name+"»":"Проверьте папку в Codex · "+ProjectName(project);
+            Record(automatic?Lang.Get("Автопереход"):Lang.Get("Открытие"),a,left==0?Lang.Get("Готово"):Lang.Get("Остались окна"));
+            if(left>0){notice.Text=Lang.Get("Профиль открыт. Не удалось закрыть других окон: ")+left;return;}
+            if(missing){notice.Text=Lang.Get("Профиль открыт, папка недоступна. Другие окна сохранены.");return;}
+            notice.Text=link==null?Lang.Get("Открыт профиль «")+a.Name+"»":Lang.Get("Проверьте папку в Codex · ")+ProjectName(project);
         }catch(Exception e){
-            Record("Открытие",a,"Ошибка");
-            notice.Text="Не удалось открыть «"+a.Name+"»";
+            Record(Lang.Get("Открытие"),a,Lang.Get("Ошибка"));
+            notice.Text=Lang.Get("Не удалось открыть «")+a.Name+"»";
             notice.ToolTip=e.Message;
-            if(!automatic)MessageBox.Show(this,e.Message,"ChatGPT для Windows");
+            if(!automatic)MessageBox.Show(this,e.Message,Lang.Get("ChatGPT для Windows"));
             return;
         }finally{launching=false;}
         await Task.Delay(10000);
@@ -302,7 +302,7 @@ public partial class Manager {
                 .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault();
             if(exe!=null)return exe;
         }
-        throw new Exception("Откройте Codex в приложении ChatGPT, чтобы установить компонент Codex.");
+        throw new Exception(Lang.Get("Откройте Codex в приложении ChatGPT, чтобы установить компонент Codex."));
     }
     public class Rpc {
         public int? id;
@@ -406,22 +406,22 @@ public partial class Manager {
             int generation=launchGeneration;
             var initialActive=active;
             var fresh=new HashSet<string>();
-            notice.Text="Проверяем лимиты Codex…";
+            notice.Text=Lang.Get("Проверяем лимиты Codex…");
             foreach(var a in profiles){
                 if(launching||generation!=launchGeneration)return;
                 if((DateTime.Now-a.Opened).TotalSeconds<9)continue;
                 Result result=null;
                 try{result=await Task.Run(()=>ReadLimits(Profile(a)));}
-                catch(TimeoutException){Record("Проверка",a,"Время ожидания истекло");}
-                catch(Exception ex){Record("Проверка",a,ex.GetType().Name);}
+                catch(TimeoutException){Record(Lang.Get("Проверка"),a,Lang.Get("Время ожидания истекло"));}
+                catch(Exception ex){Record(Lang.Get("Проверка"),a,ex.GetType().Name);}
                 if(launching||generation!=launchGeneration)return;
                 if(editing||!accounts.Contains(a))continue;
                 if(ApplyResult(a,result)){fresh.Add(a.Id);UpdateAlerts(a);RecordUsage(a);}
             }
             if(!editing){Save();Draw();}
             if(launching)return;
-            notice.Text=fresh.Count==profiles.Length?"Codex обновлён в "+DateTime.Now.ToString("HH:mm"):
-                "Codex обновлён для "+fresh.Count+" из "+profiles.Length+". Проверьте вход и подключение.";
+            notice.Text=fresh.Count==profiles.Length?Lang.Get("Codex обновлён в ")+DateTime.Now.ToString("HH:mm"):
+                Lang.Get("Codex обновлён для ")+fresh.Count+Lang.Get(" из ")+profiles.Length+Lang.Get(". Проверьте вход и подключение.");
             if(Auto&&!scanning&&!launching&&!editing&&initialActive==active){
                 var next=Candidate(fresh);
                 if(next!=null){
@@ -439,7 +439,7 @@ public partial class Manager {
     [System.Runtime.InteropServices.DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
     [System.Runtime.InteropServices.DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr handle,out uint pid);
     static void TestWindows(){
-        var w=new Window{Width=460,Height=280,Title="GPT Manager · Проверка окон"};
+        var w=new Window{Width=460,Height=280,Title=Lang.Get("GPT Manager · Проверка окон")};
         int pid=Process.GetCurrentProcess().Id;
         Exception error=null;
         w.Loaded+=async delegate{

@@ -49,7 +49,7 @@ public partial class Manager {
             usageErrors.Remove(a.Id);
         }catch(Exception e){
             if(!UsageFileError(e))throw;
-            MessageBox.Show(this,"Не удалось удалить историю расхода из Data\\Usage.","Статистика");
+            MessageBox.Show(this,Lang.Get("Не удалось удалить историю расхода из Data\\Usage."),Lang.Get("Статистика"));
         }
     }
     void RecordUsage(Account a){
@@ -107,20 +107,20 @@ public partial class Manager {
     }
     static string Forecast(Sample[] data,long now){
         var last=data.Last();
-        if(now-last.Time>MaxGap||last.Reset>0&&last.Reset<=now)return "Прогноз недоступен · нужна свежая проверка";
-        if(last.Left==0)return "Лимит исчерпан";
+        if(now-last.Time>MaxGap||last.Reset>0&&last.Reset<=now)return Lang.Get("Прогноз недоступен · нужна свежая проверка");
+        if(last.Left==0)return Lang.Get("Лимит исчерпан");
         int i=data.Length-1;
         while(i>0&&last.Time-data[i-1].Time<=Hour&&Continuous(data[i-1],data[i]))i--;
         long seconds=last.Time-data[i].Time;
-        if(seconds<900)return "Для прогноза нужно 15 минут наблюдений";
+        if(seconds<900)return Lang.Get("Для прогноза нужно 15 минут наблюдений");
         int drop=data[i].Left-last.Left;
-        if(drop==0)return "За время наблюдения расхода нет";
+        if(drop==0)return Lang.Get("За время наблюдения расхода нет");
         double rate=drop*(double)Hour/seconds;
         long end=last.Time+last.Left*seconds/drop;
-        string pace=rate.ToString("0.#")+" п. п./ч  ·  ";
-        if(last.Reset>0&&end>=last.Reset)return pace+"остатка хватит до сброса";
-        if(end<=now)return pace+"нужна новая проверка";
-        return pace+"до 0% примерно к "+LocalStamp(end,"dd.MM HH:mm");
+        string pace=rate.ToString("0.#")+Lang.Get(" п. п./ч  ·  ");
+        if(last.Reset>0&&end>=last.Reset)return pace+Lang.Get("остатка хватит до сброса");
+        if(end<=now)return pace+Lang.Get("нужна новая проверка");
+        return pace+Lang.Get("до 0% примерно к ")+LocalStamp(end,"dd.MM HH:mm");
     }
 
     UIElement UsageChart(Sample[] data,long start,long now){
@@ -147,18 +147,20 @@ public partial class Manager {
         });
         var graphBox=new DockPanel();
         var axis=new Grid{Width=42};
-        axis.Children.Add(new TextBlock{Text="100%",Foreground=B(muted),FontSize=12});
+        var top=T("100%",12,muted);top.VerticalAlignment=VerticalAlignment.Top;
+        axis.Children.Add(top);
         axis.Children.Add(T("50%",12,muted));
-        axis.Children.Add(new TextBlock{Text="0%",Foreground=B(muted),FontSize=12,VerticalAlignment=VerticalAlignment.Bottom});
+        var bottom=T("0%",12,muted);bottom.VerticalAlignment=VerticalAlignment.Bottom;
+        axis.Children.Add(bottom);
         graphBox.Children.Add(axis);
         graphBox.Children.Add(new Viewbox{Child=plot,Stretch=Stretch.Fill,Height=100});
         string fmt=now-start>=Day?"dd.MM HH:mm":"HH:mm";
         return Stack(graphBox,Gap(Row(T(LocalStamp(start,fmt),12,muted),T(LocalStamp(now,fmt),12,muted)),42,5));
     }
     void UsageSettings(){
-        Heading("Статистика Codex");
+        Heading(Lang.Get("Статистика Codex"));
         var selected=accounts.FirstOrDefault(a=>a.Id==usageProfile)??accounts.FirstOrDefault(a=>a.Id==active)??accounts.FirstOrDefault();
-        if(selected==null){rows.Children.Add(Hint("Добавьте профиль, чтобы начать собирать статистику."));return;}
+        if(selected==null){rows.Children.Add(Hint(Lang.Get("Добавьте профиль, чтобы начать собирать статистику.")));return;}
         usageProfile=selected.Id;
         var profiles=new WrapPanel();
         foreach(var a in accounts){
@@ -169,29 +171,29 @@ public partial class Manager {
         rows.Children.Add(profiles);
         var periods=new WrapPanel();
         foreach(int hours in new[]{5,24,168}){
-            var button=Btn(hours==168?"7 дней":hours+" ч",()=>{usageHours=hours;Draw();},false,hours==usageHours?gold:soft,null,null,hours!=usageHours);
+            var button=Btn(hours==168?Lang.Get("7 дней"):hours+Lang.Get(" ч"),()=>{usageHours=hours;Draw();},false,hours==usageHours?gold:soft,null,null,hours!=usageHours);
             button.Margin=new Thickness(0,0,4,0);button.Height=30;
             periods.Children.Add(button);
         }
-        rows.Children.Add(Gap(Row(T("Остаток лимитов",15,ink,true),periods),0,4,0,10));
+        rows.Children.Add(Gap(Row(T(Lang.Get("Остаток лимитов"),15,ink,true),periods),0,4,0,10));
         long now=DateTimeOffset.UtcNow.ToUnixTimeSeconds(),start=now-usageHours*Hour;
         List<Sample> samples;
         try{samples=ReadUsage(selected,start,now);}
         catch(Exception e){
             if(!UsageFileError(e))throw;
-            rows.Children.Add(Hint("Не удалось прочитать историю расхода."));return;
+            rows.Children.Add(Hint(Lang.Get("Не удалось прочитать историю расхода.")));return;
         }
-        if(usageErrors.Contains(selected.Id))rows.Children.Add(Hint("Не удалось сохранить последнюю проверку."));
-        if(samples.Count==0)rows.Children.Add(Hint("За этот период данных нет. График появится после успешной проверки лимитов Codex."));
+        if(usageErrors.Contains(selected.Id))rows.Children.Add(Hint(Lang.Get("Не удалось сохранить последнюю проверку.")));
+        if(samples.Count==0)rows.Children.Add(Hint(Lang.Get("За этот период данных нет. График появится после успешной проверки лимитов Codex.")));
         foreach(var group in samples.GroupBy(s=>s.Label)){
             var data=group.ToArray();
             var last=data.Last();
-            var header=Row(T(group.Key,16,ink,true),T(last.Left+"%",19,gold,true));
-            var stats=Row(T("Расход за период · "+Spent(data)+" п. п.",13,soft),T(LocalStamp(last.Time,"dd.MM HH:mm"),13,muted));
+            var header=Row(T(Lang.Period(group.Key),16,ink,true),T(last.Left+"%",19,gold,true));
+            var stats=Row(T(Lang.Get("Расход за период · ")+Spent(data)+Lang.Get(" п. п."),13,soft),T(LocalStamp(last.Time,"dd.MM HH:mm"),13,muted));
             rows.Children.Add(Gap(SettingsPanel(Gap(header,0,10),Gap(stats,0,4),Gap(UsageChart(data,start,now),0,12),
                 Gap(Hint(Forecast(data,now)),0,10,0,12)),0,0,0,12));
         }
-        rows.Children.Add(Hint("Расход указан в процентных пунктах. Разрывы длиннее 10 минут и сбросы не учитываются. Прогноз по темпу за последний час приблизительный."));
+        rows.Children.Add(Hint(Lang.Get("Расход указан в процентных пунктах. Разрывы длиннее 10 минут и сбросы не учитываются. Прогноз по темпу за последний час приблизительный.")));
     }
 
     void PreviewUsage(Account a){

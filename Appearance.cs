@@ -41,27 +41,30 @@ public partial class Manager {
         var swatches=new System.Windows.Controls.Primitives.UniformGrid{Rows=1};
         for(int i=0;i<colors.Length;i++){
             int index=i;
-            var button=Btn(colorNames[i],()=>SaveAppearance(compactMode,index),false,colors[i],i==palette?tick:null);
+            var button=Btn(Lang.Get(colorNames[i]),()=>SaveAppearance(compactMode,index),false,colors[i],i==palette?tick:null);
             button.Background=B(tones[i]);button.Padding=new Thickness(3,0,3,0);
             button.Margin=new Thickness(2);
             if(i==palette)button.BorderBrush=B(colors[i]);
             swatches.Children.Add(button);
         }
-        rows.Children.Add(Gap(SettingsPanel(Gap(T("Цвет выделения",15,ink,true),0,12),Gap(swatches,0,8,0,12),Rule(),
-            Setting("Компактный список","Показывать профили строками на вкладке «Аккаунты».",compactMode,ToggleCompact)),0,0,0,12));
+        rows.Children.Add(Gap(SettingsPanel(LanguageSelector(),Rule(),Gap(T(Lang.Get("Цвет выделения"),15,ink,true),0,12),Gap(swatches,0,8,0,12),Rule(),
+            Setting(Lang.Get("Компактный список"),Lang.Get("Показывать профили строками на вкладке «Аккаунты»."),compactMode,ToggleCompact)),0,0,0,12));
     }
 
     static string ShortPeriod(Quota q){
-        return q.Label.StartsWith("Codex · ")?q.Label.Substring(8):q.Label;
+        return q.Automatic?Lang.Period(q.Label.StartsWith("Codex · ")?q.Label.Substring(8):q.Label):q.Label;
     }
     static string Balance(Quota q){return q.Value<0?"—":q.Value+"%";}
     string ShortStatus(Account a){
-        if(a.Unresponsive)return "Окно не отвечает";
-        if(a==external)return "Вне менеджера";
-        if(a.Login=="Ошибка связи")return "Данные могут устареть";
-        if(a.Login=="Нужен вход"||!a.Desktop)return "Нужен вход";
-        if(a.Id==active)return "Текущий профиль";
-        return a.SkipAuto?"Только вручную":a.KeepOpen?"Защищён":a.Tariff;
+        if(a.Unresponsive)return Lang.Get("Окно не отвечает");
+        if(a==external)return Lang.Get("Вне менеджера");
+        if(a.Login=="Ошибка связи")return Lang.Get("Данные могут устареть");
+        if(a.Login=="Нужен вход"||!a.Desktop)return Lang.Get("Нужен вход");
+        if(a.Id==active)return Lang.Get("Текущий профиль");
+        return a.SkipAuto?Lang.Get("Только вручную"):a.KeepOpen?Lang.Get("Защищён"):DisplayTariff(a);
+    }
+    string DisplayTariff(Account a){
+        return a==external||a.Tariff=="Тариф не указан"?Lang.Get(a.Tariff):a.Tariff;
     }
     void SelectProfile(Account a){
         CloseMini();
@@ -69,9 +72,9 @@ public partial class Manager {
         if(a==external)FocusExternal();
         else if(accounts.Contains(a))Open(a);
     }
-    UIElement CompactList(){
+    UIElement CompactList(IEnumerable<Account> visible){
         var list=new StackPanel();
-        foreach(var a in DisplayAccounts()){
+        foreach(var a in visible){
             bool current=a==external||a.Id==active,details=expanded==a.Id;
             var name=T(a.Name,15,current?gold:ink,true);name.ToolTip=a.Name;
             var identity=Stack(name,Gap(T(ShortStatus(a),12,a.Unresponsive?red:muted),0,2));
@@ -80,15 +83,15 @@ public partial class Manager {
             foreach(var q in a.Limits){
                 var bar=Meter(q.Value,Tint(q.Value));bar.Height=5;bar.Margin=new Thickness(0,5,0,0);
                 var cell=Stack(Row(T(ShortPeriod(q),12,soft),T(Balance(q),14,Tint(q.Value),true)),bar);
-                cell.Width=125;cell.Margin=new Thickness(6,4,12,4);cell.ToolTip=q.Label+" · "+q.Time();
+                cell.Width=125;cell.Margin=new Thickness(6,4,12,4);cell.ToolTip=(q.Automatic?Lang.Period(q.Label):q.Label)+" · "+q.Time();
                 limits.Children.Add(cell);
             }
-            if(a.Limits.Count==0)limits.Children.Add(T("Нет данных",13,muted));
+            if(a.Limits.Count==0)limits.Children.Add(T(Lang.Get("Нет данных"),13,muted));
             bool depleted=a.Remaining==-2;
-            var open=Btn(a==external?"Показать":!a.Desktop||a.Login=="Нужен вход"?"Войти":depleted?"Лимит исчерпан":current?"Текущий":"Переключить",
-                ()=>SelectProfile(a),false,depleted?red:current?gold:ink,null,"Открыть профиль «"+a.Name+"»",current||depleted);
+            var open=Btn(a==external?Lang.Get("Показать"):!a.Desktop||a.Login=="Нужен вход"?Lang.Get("Войти"):depleted?Lang.Get("Лимит исчерпан"):current?Lang.Get("Текущий"):Lang.Get("Переключить"),
+                ()=>SelectProfile(a),false,depleted?red:current?gold:ink,null,Lang.Get("Открыть профиль «")+a.Name+"»",current||depleted);
             var expand=Btn("",()=>{expanded=details?null:a.Id;Draw();},false,soft,
-                details?"M5 15 L12 8 L19 15":"M5 9 L12 16 L19 9",details?"Скрыть подробности":"Подробнее",true);
+                details?"M5 15 L12 8 L19 15":"M5 9 L12 16 L19 9",details?Lang.Get("Скрыть подробности"):Lang.Get("Подробнее"),true);
             var content=new DockPanel();content.Children.Add(identity);content.Children.Add(limits);
             var row=Wrap(Row(content,open,expand),current?SelectedTone:panel,11,new Thickness(14,9,8,9));
             row.BorderBrush=B(current?gold:line);row.BorderThickness=new Thickness(1);
@@ -103,10 +106,10 @@ public partial class Manager {
     void RefreshMini(){if(mini!=null)mini.Content=MiniContent();}
     FrameworkElement MiniContent(){
         var panelBody=new DockPanel{Margin=new Thickness(14)};
-        var manager=Btn("",ShowManager,false,soft,arrow,"Открыть GPT Manager",true);
-        var title=Row(WithIcon(swap,T("Профили",17,ink,true),gold),manager);
+        var manager=Btn("",ShowManager,false,soft,arrow,Lang.Get("Открыть GPT Manager"),true);
+        var title=Row(WithIcon(swap,T(Lang.Get("Профили"),17,ink,true),gold),manager);
         DockPanel.SetDock(title,Dock.Top);panelBody.Children.Add(title);
-        var next=ActionButton("Следующий профиль",()=>{CloseMini();Switch();},swap,true);
+        var next=ActionButton(Lang.Get("Следующий профиль"),()=>{CloseMini();Switch();},swap,true);
         next.IsEnabled=Next()!=null&&!launching&&!editing;
         if(!next.IsEnabled)next.Opacity=0.5;
         var footer=Gap(next,0,10);DockPanel.SetDock(footer,Dock.Bottom);panelBody.Children.Add(footer);
@@ -123,15 +126,15 @@ public partial class Manager {
             var limits=new WrapPanel();
             foreach(var q in a.Limits){
                 var amount=T(ShortPeriod(q)+"  "+Balance(q),13,Tint(q.Value),true);
-                amount.MaxWidth=240;amount.ToolTip=q.Label+" · "+q.Time();
+                amount.MaxWidth=240;amount.ToolTip=(q.Automatic?Lang.Period(q.Label):q.Label)+" · "+q.Time();
                 limits.Children.Add(Gap(amount,0,5,16));
             }
-            if(a.Limits.Count==0)limits.Children.Add(Gap(T("Нет данных о лимитах",12,muted),0,4));
+            if(a.Limits.Count==0)limits.Children.Add(Gap(T(Lang.Get("Нет данных о лимитах"),12,muted),0,4));
             info.Children.Add(limits);
             button.Content=info;
             profiles.Children.Add(button);
         }
-        if(profiles.Children.Count==0)profiles.Children.Add(Gap(Hint("Откройте менеджер, чтобы добавить профиль."),0,12));
+        if(profiles.Children.Count==0)profiles.Children.Add(Gap(Hint(Lang.Get("Откройте менеджер, чтобы добавить профиль.")),0,12));
         panelBody.Children.Add(new ScrollViewer{Content=profiles,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled});
         return panelBody;
     }
@@ -166,10 +169,10 @@ public partial class Manager {
         public Version Number;
         public List<string> Lines=new List<string>();
     }
-    static List<ReleaseNote> ReadNotes(){
+    static List<ReleaseNote> ReadNotes(bool english){
         var notes=new List<ReleaseNote>();
-        const string prefix="## Что нового в версии ";
-        using(var reader=new StreamReader(typeof(Manager).Assembly.GetManifestResourceStream("RELEASE.md"))){
+        string prefix=english?"## What's new in version ":"## Что нового в версии ";
+        using(var reader=new StreamReader(typeof(Manager).Assembly.GetManifestResourceStream(english?"RELEASE.en.md":"RELEASE.md"))){
             ReleaseNote current=null;
             string line;
             while((line=reader.ReadLine())!=null){
@@ -186,18 +189,19 @@ public partial class Manager {
         }
         return notes;
     }
-    readonly List<ReleaseNote> notes=ReadNotes();
+    static readonly List<ReleaseNote> russianNotes=ReadNotes(false),englishNotes=ReadNotes(true);
+    static List<ReleaseNote> notes {get{return Lang.English?englishNotes:russianNotes;}}
     FrameworkElement historyHeading;
     void ScrollToHistory(){
         scroll.ScrollToVerticalOffset(historyHeading.TranslatePoint(new Point(),rows).Y+rows.Margin.Top-16);
     }
     void ReleaseHistory(){
-        historyHeading=T("История изменений",18,ink,true);
+        historyHeading=T(Lang.Get("История изменений"),18,ink,true);
         rows.Children.Add(Gap(historyHeading,0,20,0,10));
         var installed=new Version(version);
         foreach(var note in notes){
-            string badge=note.Number>installed?"В разработке":note.Number==installed?"Установлена":"";
-            var list=Stack(Gap(Row(T("Версия "+note.Number,16,ink,true),T(badge,13,gold,true)),0,12,0,2));
+            string badge=note.Number>installed?Lang.Get("В разработке"):note.Number==installed?Lang.Get("Установлена"):"";
+            var list=Stack(Gap(Row(T(Lang.Get("Версия ")+note.Number,16,ink,true),T(badge,13,gold,true)),0,12,0,2));
             foreach(string text in note.Lines){
                 var item=new DockPanel();
                 var bullet=T("•",15,gold,true);bullet.VerticalAlignment=VerticalAlignment.Top;
@@ -212,6 +216,7 @@ public partial class Manager {
     void TestAppearance(){
         Check(notes.Any(n=>n.Number==new Version(version))&&notes.All(n=>n.Lines.Count>0));
         Check(notes.Select(n=>n.Number).Distinct().Count()==notes.Count);
+        Check(russianNotes.Select(n=>n.Number).SequenceEqual(englishNotes.Select(n=>n.Number))&&englishNotes.All(n=>n.Lines.Count>0));
         Check(!compactMode&&palette==0);
         SaveAppearance(true,1);
         var saved=new Manager();
