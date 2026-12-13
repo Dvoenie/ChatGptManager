@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
 $fx = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
 Set-Location $PSScriptRoot
-$icon = if (Test-Path 'assets\GptManager.ico') { 'assets\GptManager.ico' } else { 'GptManager.ico' }
+$icon = 'assets\GptManager.ico'
 $version = (Get-Content VERSION -Raw).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid VERSION' }
 $info = Join-Path ([IO.Path]::GetTempPath()) ("GptVersion-" + [guid]::NewGuid() + ".cs")
