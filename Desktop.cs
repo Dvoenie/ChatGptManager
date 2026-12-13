@@ -390,8 +390,11 @@ public partial class Manager {
     Account Candidate(HashSet<string> fresh){
         if(external!=null)return null;
         var current=accounts.FirstOrDefault(a=>a.Id==active);
-        if(current==null||current.MissedChecks>0||!fresh.Contains(active)||!current.Limits.Any(q=>q.Automatic&&q.Value==0))return null;
-        return Choose(accounts.Where(a=>a.Id!=active&&!a.SkipAuto&&a.MissedChecks==0&&fresh.Contains(a.Id)&&a.Remaining>0));
+        if(current==null||current.MissedChecks>0||!fresh.Contains(active)||
+            !current.Limits.Any(q=>q.Automatic&&q.Value>=0&&q.Value<=current.LeaveAt))return null;
+        return Choose(accounts.Where(a=>a.Id!=active&&!a.SkipAuto&&a.MissedChecks==0&&fresh.Contains(a.Id)
+            &&a.Remaining>0&&a.Limits.Any(q=>q.Automatic)
+            &&a.Limits.Where(q=>q.Automatic).All(q=>q.Value>=a.EnterAt&&q.Value>a.LeaveAt)));
     }
     async void Poll(){
         FollowWindow(true);
@@ -413,7 +416,7 @@ public partial class Manager {
                 catch(Exception ex){Record("Проверка",a,ex.GetType().Name);}
                 if(launching||generation!=launchGeneration)return;
                 if(editing||!accounts.Contains(a))continue;
-                if(ApplyResult(a,result)){fresh.Add(a.Id);UpdateAlerts(a);}
+                if(ApplyResult(a,result)){fresh.Add(a.Id);UpdateAlerts(a);RecordUsage(a);}
             }
             if(!editing){Save();Draw();}
             if(launching)return;

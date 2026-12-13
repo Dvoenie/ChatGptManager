@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -210,6 +210,16 @@ public partial class Manager {
         c.Limits[0].Left=99;c.Limits[1].Left=5;
         Check(app.Candidate(fresh)==b);
         c.Limits[1].Left=60;Check(app.Candidate(fresh)==c);
+        b.Priority=5;
+        Check(app.Candidate(fresh)==b&&app.Next()==b);
+        b.EnterAt=61;Check(app.Candidate(fresh)==c);
+        b.EnterAt=60;Check(app.Candidate(fresh)==b);
+        a.LeaveAt=10;
+        a.Limits[0].Left=11;Check(app.Candidate(fresh)==null);
+        a.Limits[0].Left=-1;Check(app.Candidate(fresh)==null);
+        a.Limits[0].Left=10;Check(app.Candidate(fresh)==b);
+        app.strategy=0;c.Limits[1].Left=61;Check(app.Candidate(fresh)==c);c.Limits[1].Left=60;
+        app.strategy=Smart;b.Priority=0;
         c.Limits[0].Left=80;b.Limits[0].Reset=DateTime.Now.AddMinutes(15);
         Check(app.Candidate(fresh)==b);
         b.SkipAuto=b.KeepOpen=true;Check(app.Candidate(fresh)==c&&app.Next()==b);
@@ -218,8 +228,10 @@ public partial class Manager {
         c.Limits[1].Reset=DateTime.Now.AddSeconds(-1);Check(app.Candidate(fresh)==null);
         Check(app.AllowCleanup(false)&&!app.AllowCleanup(true));
         app.Flip(app.closeAutoFile);Check(app.AllowCleanup(true));app.Flip(app.closeAutoFile);
+        b.Priority=7;b.LeaveAt=15;
         app.Save();
         var saved=new Manager().accounts[1];Check(saved.KeepOpen&&saved.SkipAuto);
+        Check(saved.Priority==7&&saved.LeaveAt==15&&saved.EnterAt==60);
     }
     void TestDetection(){
         var a=accounts[0];var b=accounts[1];

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -365,7 +365,8 @@ public partial class Manager {
         projects.Items.Add(new Project{Id=Guid.NewGuid().ToString("N"),Folder=@"D:\Projects\Studio"});
         projects.Selected=projects.Items[0].Id;
         notice.Text="Проверено в "+DateTime.Now.ToString("HH:mm");active=accounts[0].Id;Draw();
-        Capture("dashboard",960,570);Capture("compact",780,580);
+        Capture("dashboard",960,570);Capture("compact",780,510);
+        PreviewUsage(accounts[0]);
         page=1;
         for(section=0;section<settingNames.Length;section++){
             Draw();Capture("settings-"+section,1000,620);Capture("settings-small-"+section,780,510);

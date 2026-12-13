@@ -42,7 +42,9 @@ public partial class Manager {
             .ThenBy(a=>a.Opened).FirstOrDefault();
         var now=DateTime.Now;
         return eligible.Select(a=>new {Account=a,Limits=a.Limits.Where(q=>q.Automatic).ToArray()})
-            .OrderByDescending(x=>x.Limits.Select(q=>q.Value).DefaultIfEmpty(-1).Min())
+            .OrderByDescending(x=>x.Limits.Length>0&&x.Limits.All(q=>q.Value>0))
+            .ThenByDescending(x=>x.Account.Priority)
+            .ThenByDescending(x=>x.Limits.Select(q=>q.Value).DefaultIfEmpty(-1).Min())
             .ThenByDescending(x=>x.Limits.Select(q=>q.Value).DefaultIfEmpty(-1).Average())
             .ThenBy(x=>x.Limits.Where(q=>q.Reset>now).Select(q=>q.Reset).DefaultIfEmpty(DateTime.MaxValue).Min())
             .ThenByDescending(x=>x.Account.Remaining).ThenBy(x=>x.Account.Opened)
@@ -106,8 +108,8 @@ public partial class Manager {
     }
     const string windowsIcon="M3 4 H10 V11 H3 Z M14 4 H21 V11 H14 Z M3 15 H10 V22 H3 Z M14 15 H21 V22 H14 Z";
     const string downloadIcon="M12 3 V15 M7 10 L12 15 L17 10 M3 15 V20 H21 V15";
-    static readonly string[] settingNames={"Переключение","Лимиты Codex","Приложение","История","Общие проекты","Обновления"};
-    static readonly string[] settingIcons={swap,graph,windowsIcon,clock,folderIcon,downloadIcon};
+    static readonly string[] settingNames={"Переключение","Лимиты Codex","Приложение","История","Общие проекты","Обновления","Статистика"};
+    static readonly string[] settingIcons={swap,graph,windowsIcon,clock,folderIcon,downloadIcon,"M3 4 V20 H21 M6 14 L11 9 L15 12 L21 5"};
     readonly Border settingsRail=new Border{
         Width=218,Background=B("#191919"),Padding=new Thickness(14,24,14,0),
         BorderBrush=B(line),BorderThickness=new Thickness(0,0,1,0),Visibility=Visibility.Collapsed
@@ -116,7 +118,7 @@ public partial class Manager {
 
     void Preferences(){
         var menu=Stack(Gap(T("Настройки",22,ink,true),12,0,0,18));
-        for(int i=0;i<settingNames.Length;i++){
+        foreach(int i in new[]{0,1,6,2,3,4,5}){
             int index=i;
             bool selected=i==section;
             var button=Btn(settingNames[i],()=>{
@@ -134,7 +136,7 @@ public partial class Manager {
             button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             button.Margin=new Thickness(0,0,0,4);
             button.Padding=new Thickness(11,0,11,0);
-            button.Height=42;
+            button.Height=36;
             if(selected)button.Background=B("#393126");
             menu.Children.Add(button);
         }
@@ -146,6 +148,7 @@ public partial class Manager {
             case 3: HistorySettings();break;
             case 4: ProjectSettings();break;
             case 5: UpdateSettings();break;
+            case 6: UsageSettings();break;
         }
     }
 
@@ -242,6 +245,13 @@ public partial class Manager {
         return option;
     }
     void TestPreferences(){
+        var normal=new string[0];
+        Check(!RequestAdmin(normal,false));
+        Flip(AdminFile);
+        Check(RequestAdmin(normal,false)&&!RequestAdmin(normal,true));
+        Check(!RequestAdmin(new[]{"--test"},false)&&!RequestAdmin(new[]{"--updated"},false));
+        Flip(AdminFile);
+        Check(!RequestAdmin(normal,false));
         page=1;
         section=0;
         Draw();
@@ -264,13 +274,13 @@ public partial class Manager {
     void SwitchingSettings(){
         Heading("Переключение профилей");
         rows.Children.Add(SettingsPanel(
-            Setting("Автопереход при 0%","Когда лимит Codex исчерпан, перейти на доступный профиль.",Auto,()=>Flip(toggleFile)),
+            Setting("Автопереход по порогу","Порог Codex задаётся в карточке профиля. По умолчанию 0%.",Auto,()=>Flip(toggleFile)),
             Rule(),
             Setting("Закрывать другие окна ChatGPT","Только окна менеджера без защиты. Сначала сохраните работу.",CloseOthers,()=>Flip(keepFile)),
             Rule(),
-            Setting("Беречь задачи при автопереходе","При 0% оставить все окна открытыми. Состояние задач неизвестно.",ProtectAuto,()=>Flip(closeAutoFile))));
+            Setting("Беречь задачи при автопереходе","Оставлять все окна открытыми. Состояние задач неизвестно.",ProtectAuto,()=>Flip(closeAutoFile))));
         rows.Children.Add(Gap(T("Как выбирать следующий профиль",17,ink,true),0,14,0,8));
-        string[] hints={"По наименьшему из остатков","Следующий по списку","Лимит вернётся раньше","Первый доступный в списке","Сначала сравнить меньший остаток, затем средний и ближайший сброс"};
+        string[] hints={"По наименьшему из остатков","Следующий по списку","Лимит вернётся раньше","Первый доступный в списке","Сначала приоритет профиля, затем остатки Codex и ближайший сброс"};
         var choices=new Grid{Margin=new Thickness(-5,-5,-5,-5)};
         for(int i=0;i<2;i++)choices.ColumnDefinitions.Add(new ColumnDefinition());
         for(int i=0;i<3;i++)choices.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
@@ -302,6 +312,7 @@ public partial class Manager {
         Heading("Приложение");
         rows.Children.Add(SettingsPanel(
             Setting("Запуск с Windows","Открывать GPT Manager при входе в систему.",Startup(),ToggleStartup),Rule(),
+            Setting("Запускать от имени администратора","При следующем запуске Windows запросит подтверждение. Запущенные программы могут получить те же права.",File.Exists(AdminFile),()=>Flip(AdminFile)),Rule(),
             Setting("Сворачивать в трей","При сворачивании скрывать окно с панели задач. Крестик завершает работу менеджера.",File.Exists(trayFile),()=>Flip(trayFile)),Rule(),
             Setting("Программная отрисовка","Отключить графическое ускорение ChatGPT при следующем запуске профиля. Может помочь при зависаниях.",Software,()=>Flip(gpuFile))));
     }

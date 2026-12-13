@@ -54,6 +54,7 @@ public class Quota {
 public class Account {
  public string Id=Guid.NewGuid().ToString("N"),Name="",Plan="";
  public bool Desktop,KeepOpen,SkipAuto;
+ public int Priority,LeaveAt,EnterAt=1;
  [XmlIgnore] public int MissedChecks;
  public bool Unresponsive {get{return MissedChecks>=2;}}
  [XmlIgnore] public string Login="Не проверен",DetectedPlan="",Masked="",Email="";
@@ -143,15 +144,24 @@ public partial class Manager:Window {
   var plan=d.Field("Тариф или рабочее пространство",a==null?"":a.Plan);
   var hint=T(a==null?"Войдите в ChatGPT для Windows в новом профиле.":"Имя и тариф изменятся только в GPT Manager.",13,muted);hint.Margin=new Thickness(0,15,0,0);d.body.Children.Add(hint);
   var keep=Setting("Не закрывать окно","Оставлять открытым при любом переключении.",a!=null&&a.KeepOpen,delegate{});
-  var skip=Setting("Только вручную","Исключить из автоматического выбора при 0%.",a!=null&&a.SkipAuto,delegate{});
+  var skip=Setting("Только вручную","Не переходить на этот профиль автоматически.",a!=null&&a.SkipAuto,delegate{});
   d.body.Children.Add(Gap(SettingsPanel(keep,Rule(),skip),0,16));
+  var priority=d.Field("Приоритет в «Умном выборе» · от 0 до 9, выше важнее",(a==null?0:a.Priority).ToString());
+  var leave=d.Field("Автопереход с профиля при остатке, % · 0–99",(a==null?0:a.LeaveAt).ToString());
+  var enter=d.Field("Минимум для автоперехода на профиль, % · 1–100",(a==null?1:a.EnterAt).ToString());
+  d.body.Children.Add(Gap(T("Порог входа должен быть выше порога ухода.",13,muted),0,8));
   d.Run(()=>{
+   int p,l,e;
+   if(!int.TryParse(priority.Text,out p)||p<0||p>9)throw new Exception("Укажите приоритет от 0 до 9.");
+   if(!int.TryParse(leave.Text,out l)||!int.TryParse(enter.Text,out e)||l<0||e>100||l>=e)
+    throw new Exception("Укажите целые проценты от 0 до 100. Порог входа должен быть выше порога ухода.");
    var s=name.Text.Trim();if(s.Length==0||accounts.Any(x=>x!=a&&String.Equals(x.Name,s,StringComparison.OrdinalIgnoreCase)))throw new Exception("Укажите уникальное имя профиля.");
    var item=a??new Account();item.Name=s;item.Plan=plan.Text.Trim()==""?"Тариф не указан":plan.Text.Trim();
    item.KeepOpen=keep.IsChecked==true;item.SkipAuto=skip.IsChecked==true;
+   item.Priority=p;item.LeaveAt=l;item.EnterAt=e;
    if(a==null){accounts.Add(item);created=item;}Save();
 
-  },a==null?null:(Action)(()=>{accounts.Remove(a);Save();}),a==null?"Создать и войти":"Сохранить");
+  },a==null?null:(Action)(()=>{accounts.Remove(a);Save();ForgetUsage(a);}),a==null?"Создать и войти":"Сохранить");
   if(created!=null)Open(created);
  }
  void Limit(Account a,Quota q){
@@ -177,7 +187,7 @@ public partial class Manager:Window {
  static void Check(bool ok){if(!ok)throw new Exception("Test failed");}
  void Test(){
   TestUpdates();
-  TestPreferences();TestProjects();
+  TestPreferences();TestProjects();TestUsage();
   string t;Check(Quota.Parse("Использовано 32% сброс через 2 ч 15 мин",out t)=="68"&&Math.Abs((Quota.Read(t)-DateTime.Now).TotalMinutes-135)<1.1);
   Check(Quota.Parse("40% left resets 9:30 PM",out t)=="40"&&Quota.Read(t).Hour==21);
   Check(Quota.Parse("Осталось 5%. Сброс в 19:30",out t)=="5"&&Quota.Read(t).Hour==19);
@@ -187,6 +197,25 @@ public partial class Manager:Window {
   Save();Save();Check(new Manager().accounts[0].Limits[0].Left==0);
   Draw();Measure(new Size(920,740));Arrange(new Rect(0,0,920,740));UpdateLayout();
  }
+ static string AdminFile {get{return Path.Combine(root,"run-as-admin");}}
+ static bool IsAdministrator(){
+  using(var identity=System.Security.Principal.WindowsIdentity.GetCurrent())
+   return new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+ }
+ static bool RequestAdmin(string[] args,bool elevated){
+  return args.Length==0&&!elevated&&File.Exists(AdminFile);
+ }
+ static bool StartAsAdmin(){
+  try{
+   using(var current=Process.GetCurrentProcess())
+   using(var child=Process.Start(new ProcessStartInfo(current.MainModule.FileName){
+    UseShellExecute=true,Verb="runas",WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory
+   }))return child!=null;
+  }catch(System.ComponentModel.Win32Exception e){
+   if(e.NativeErrorCode!=1223)MessageBox.Show("Запуск от имени администратора не удался. Менеджер продолжит работу с обычными правами.\n"+e.Message,"GPT Manager");
+   return false;
+  }
+ }
  [STAThread] public static int Main(string[] args){
   bool test=args.Contains("--test");
   if(args.Length==2&&args[0]=="--apply-update")return ApplyUpdate(args[1]);
@@ -194,6 +223,11 @@ public partial class Manager:Window {
    if(test){root=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString());file=Path.Combine(root,"test.xml");var app=new Manager();app.Test();app.TestDesktop().GetAwaiter().GetResult();if(args.Contains("--preview"))app.Preview();if(args.Contains("--windows"))TestWindows();return 0;}
    using(var mutex=new System.Threading.Mutex(false,"Local\\GptManagerDesktop")){
     if(!mutex.WaitOne(0)){foreach(var p in Process.GetProcessesByName(Process.GetCurrentProcess().ProcessName))if(p.MainWindowHandle!=IntPtr.Zero){ShowWindowAsync(p.MainWindowHandle,9);SetForegroundWindow(p.MainWindowHandle);}return 0;}
+    if(RequestAdmin(args,IsAdministrator())){
+     // Release the single-instance lock before starting the elevated copy.
+     mutex.ReleaseMutex();
+     if(StartAsAdmin()||!mutex.WaitOne(0))return 0;
+    }
     var application=new Application();
     var manager=new Manager();
     manager.Loaded+=manager.StartUpdates;
