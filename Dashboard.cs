@@ -114,7 +114,7 @@ public partial class Manager {
             </Setter>
           </Style>"));
     }
-    const string sidebar="#171717",gold="#F1C16D",green="#83C7AA",soft="#BCBCB9";
+    const string sidebar="#171717",amber="#F1C16D",green="#83C7AA",soft="#BCBCB9";
     const string people="M9 3 A4 4 0 1 1 8.99 3 M2 21 V19 Q2 14 9 14 Q16 14 16 19 V21 M16 4 Q22 7 16 11 M18 14 Q23 15 22 21";
     const string graph="M3 20 H21 M5 15 V10 M12 15 V4 M19 15 V7";
     const string gear="M3 6 H8 M12 6 H21 M3 18 H14 M18 18 H21 M10 3 A3 3 0 1 1 9.99 3 M16 15 A3 3 0 1 1 15.99 15";
@@ -217,7 +217,7 @@ public partial class Manager {
     static TextBlock Paragraph(string text){
         var t=T(text,13,soft);t.TextWrapping=TextWrapping.Wrap;t.LineHeight=21;return t;
     }
-    static UIElement Callout(string text){
+    UIElement Callout(string text){
         var el=Gap(Paragraph(text),0,12,0,12);
         el.Padding=new Thickness(10,4,0,4);el.BorderBrush=B(gold);el.BorderThickness=new Thickness(2,0,0,0);return el;
     }
@@ -240,7 +240,7 @@ public partial class Manager {
             Grid.SetRow(grid.Children[i],i/n);Grid.SetColumn(grid.Children[i],i%n);
         }
     }
-    static string Tint(int n){return n<0?muted:n<=20?red:n<=50?gold:green;}
+    static string Tint(int n){return n<0?muted:n<=20?red:n<=50?amber:green;}
     UIElement LimitBlock(Account a,Quota q){
         var period=q.Label.StartsWith("Codex · ")?q.Label.Substring(8):q.Label;
         var label=T(period=="неделя"?"Неделя":period=="5 ч"?"5 часов":period,13,soft);
@@ -270,7 +270,7 @@ public partial class Manager {
         bool outside=a==external,current=outside||a.Id==active;
         var letter=T(System.Globalization.StringInfo.GetNextTextElement(a.Name).ToUpper(),17,current?gold:soft,true);
         letter.HorizontalAlignment=HorizontalAlignment.Center;
-        var avatar=Wrap(letter,current?"#51422C":"#383938",22,new Thickness(0));avatar.Width=avatar.Height=42;
+        var avatar=Wrap(letter,current?SelectedTone:"#383938",22,new Thickness(0));avatar.Width=avatar.Height=42;
         var title=T(a.Name,17,ink,true);title.ToolTip=a.Name;
         var meta=T(a.Tariff+(a.Masked==""?"":" · "+a.Masked),13,muted);meta.ToolTip=a.Tariff+" · "+a.Login;
         var identity=new DockPanel();identity.Children.Add(Gap(avatar,0,0,12));identity.Children.Add(Stack(title,Gap(meta,0,2)));
@@ -298,8 +298,8 @@ public partial class Manager {
         if(outside)open=Btn(a.Email==""?"Показать окно":"Текущий · Показать",FocusExternal,false,gold,tick,"Показать открытое окно Codex",true);
         open.Margin=new Thickness(0,20,0,0);open.Height=38;
         var dock=new DockPanel();DockPanel.SetDock(open,Dock.Bottom);dock.Children.Add(open);dock.Children.Add(body);
-        var card=Wrap(dock,panel,14,new Thickness(20));card.BorderBrush=B(current?"#806B47":"#353635");card.BorderThickness=new Thickness(1);
-        if(current)card.Background=Blend("#302C25","#252525");
+        var card=Wrap(dock,panel,14,new Thickness(20));card.BorderBrush=B(current?gold:"#353635");card.BorderThickness=new Thickness(1);
+        if(current)card.Background=Blend(SelectedTone,panel);
         return Gap(card,6,6,6,6);
     }
     void Overview(){
@@ -317,8 +317,13 @@ public partial class Manager {
             intro.Children.Add(start);
             rows.Children.Add(Gap(Wrap(intro,panel,14,new Thickness(28)),0,20));return;
         }
-        rows.Children.Add(Row(T("Аккаунты",25,ink,true),status,back,refresh,add));
+        var view=Btn("",ToggleCompact,false,compactMode?gold:soft,compactMode?"M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 14 H21 V21 H14 Z":"M3 5 H21 M3 12 H21 M3 19 H21",compactMode?"Показать карточки":"Компактный список",true);
+        rows.Children.Add(Row(T("Аккаунты",25,ink,true),status,back,refresh,view,add));
         ProjectBar();
+        if(compactMode){
+            rows.Children.Add(Gap(CompactList(),0,14));
+            return;
+        }
         grid=new Grid{Margin=new Thickness(-6,14,-6,0)};columns=0;
         foreach(var a in DisplayAccounts())grid.Children.Add(Card(a));
         rows.Children.Add(grid);Reflow();
@@ -335,6 +340,7 @@ public partial class Manager {
     }
     void Draw(){
         SyncExternal();
+        RefreshMini();
         ticks.Clear();rows.Children.Clear();state=State();
         shortcut.Text=hot?"Ctrl + Alt + G    Следующий аккаунт":"Сочетание Ctrl + Alt + G занято";
         Tabs();grid=null;
@@ -366,21 +372,29 @@ public partial class Manager {
         projects.Selected=projects.Items[0].Id;
         notice.Text="Проверено в "+DateTime.Now.ToString("HH:mm");active=accounts[0].Id;Draw();
         Capture("dashboard",960,570);Capture("compact",780,510);
+        PreviewAppearance();
         PreviewUsage(accounts[0]);
         page=1;
         for(section=0;section<settingNames.Length;section++){
             Draw();Capture("settings-"+section,1000,620);Capture("settings-small-"+section,780,510);
+            if(section==5){
+                ScrollToHistory();Capture("history",780,510);
+                scroll.ScrollToTop();
+            }
         }
         section=0;
         for(page=1;page<pages.Length;page++){Draw();Capture("page"+page,940,585);}
     }
     void Capture(string name,int width,int height){
-        shell.Measure(new Size(width,height));
-        shell.Arrange(new Rect(0,0,width,height));shell.UpdateLayout();
+        CaptureElement(shell,name,width,height);
+    }
+    void CaptureElement(FrameworkElement element,string name,int width,int height){
+        element.Measure(new Size(width,height));
+        element.Arrange(new Rect(0,0,width,height));element.UpdateLayout();
         var image=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
         var bgLayer=new DrawingVisual();
         using(var dc=bgLayer.RenderOpen())dc.DrawRectangle(B(bg),null,new Rect(0,0,width,height));
-        image.Render(bgLayer);image.Render(shell);
+        image.Render(bgLayer);image.Render(element);
         var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
         using(var stream=File.Create(Path.Combine(Path.GetTempPath(),"gpt-"+name+".png")))png.Save(stream);
     }

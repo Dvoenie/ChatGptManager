@@ -97,7 +97,7 @@ public partial class Manager:Window {
  public Manager(){
   Directory.CreateDirectory(root);
   if(File.Exists(file))using(var f=File.OpenRead(file))accounts=(List<Account>)xml.Deserialize(f);
-  LoadPreferences();LoadProjects();Layout();
+  LoadPreferences();LoadAppearance();LoadProjects();Layout();
   SourceInitialized+=delegate{
    var src=HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
    hot=RegisterHotKey(src.Handle,1,0x4003,0x47);
@@ -113,6 +113,7 @@ public partial class Manager:Window {
   public StackPanel body=new StackPanel();
   public Dialog(Manager owner,string title){
    Theme(this);Icon=owner.Icon;
+   Resources["SelectionColor"]=owner.Resources["SelectionColor"];
    Title=title;Owner=owner;WindowStartupLocation=WindowStartupLocation.CenterOwner;Width=520;SizeToContent=SizeToContent.Height;MaxHeight=SystemParameters.WorkArea.Height;Background=B(bg);FontFamily=owner.FontFamily;
    body.Margin=new Thickness(28);body.Children.Add(T(title,23,ink,true));Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
   }
@@ -123,7 +124,7 @@ public partial class Manager:Window {
      <Border CornerRadius='8' Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' BorderThickness='1'>
        <ScrollViewer Name='PART_ContentHost'/>
      </Border>
-     <ControlTemplate.Triggers><Trigger Property='IsKeyboardFocused' Value='True'><Setter Property='BorderBrush' Value='#F1C16D'/></Trigger></ControlTemplate.Triggers>
+     <ControlTemplate.Triggers><Trigger Property='IsKeyboardFocused' Value='True'><Setter Property='BorderBrush' Value='{DynamicResource SelectionColor}'/></Trigger></ControlTemplate.Triggers>
    </ControlTemplate>");
    if(body.Children.Count==2)Loaded+=delegate{f.Focus();};
    body.Children.Add(f);return f;
@@ -187,7 +188,7 @@ public partial class Manager:Window {
  static void Check(bool ok){if(!ok)throw new Exception("Test failed");}
  void Test(){
   TestUpdates();
-  TestPreferences();TestProjects();TestUsage();
+  TestPreferences();TestProjects();TestUsage();TestAppearance();
   string t;Check(Quota.Parse("Использовано 32% сброс через 2 ч 15 мин",out t)=="68"&&Math.Abs((Quota.Read(t)-DateTime.Now).TotalMinutes-135)<1.1);
   Check(Quota.Parse("40% left resets 9:30 PM",out t)=="40"&&Quota.Read(t).Hour==21);
   Check(Quota.Parse("Осталось 5%. Сброс в 19:30",out t)=="5"&&Quota.Read(t).Hour==19);

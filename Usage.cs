@@ -123,7 +123,7 @@ public partial class Manager {
         return pace+"до 0% примерно к "+LocalStamp(end,"dd.MM HH:mm");
     }
 
-    static UIElement UsageChart(Sample[] data,long start,long now){
+    UIElement UsageChart(Sample[] data,long start,long now){
         var plot=new Canvas{Width=420,Height=100,ClipToBounds=true};
         foreach(int y in new[]{1,50,99})
             plot.Children.Add(new System.Windows.Shapes.Line{X2=420,Y1=y,Y2=y,Stroke=B("#414141")});

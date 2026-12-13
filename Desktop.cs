@@ -470,6 +470,15 @@ public partial class Manager {
                 Check(PostMessage(other,0x10,IntPtr.Zero,IntPtr.Zero));
                 await Task.Delay(180);
                 Check(!IsWindowVisible(other)&&IsWindowVisible(handle));
+                var demo=new Manager();
+                demo.accounts=new List<Account>{new Account{Name="Demo"}};
+                try{
+                    demo.ToggleMini();
+                    Check(demo.mini!=null&&demo.mini.IsVisible&&demo.mini.ActualHeight>0);
+                    demo.RefreshMini();
+                    demo.ToggleMini();
+                    Check(demo.mini==null);
+                }finally{demo.CloseMini();demo.Close();}
             }catch(Exception e){error=e;}
             finally{w.Close();}
         };

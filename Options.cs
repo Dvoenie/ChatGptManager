@@ -64,15 +64,18 @@ public partial class Manager {
         }catch(IOException){}catch(UnauthorizedAccessException){}
     }
     void ShowManager(){
+        CloseMini();
         Show();WindowState=WindowState.Normal;Activate();
     }
     void StartTray(){
         try{
             smallIcon=System.Drawing.Icon.ExtractAssociatedIcon(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName);
             tray=new Forms.NotifyIcon{Icon=smallIcon,Text="GPT Manager",Visible=true};
-            tray.DoubleClick+=delegate{ShowManager();};
+            tray.MouseClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left)ToggleMini();};
+            tray.MouseDoubleClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left)ShowManager();};
             tray.ContextMenuStrip=new Forms.ContextMenuStrip();
             tray.ContextMenuStrip.Opening+=delegate{
+                CloseMini();
                 var menu=tray.ContextMenuStrip.Items;
                 while(menu.Count>0)menu[0].Dispose();
                 menu.Add("Открыть GPT Manager",null,(s,e)=>ShowManager());
@@ -81,7 +84,7 @@ public partial class Manager {
                 menu.Add("Завершить работу",null,(s,e)=>Close());
             };
             StateChanged+=delegate{if(WindowState==WindowState.Minimized&&File.Exists(trayFile))Hide();};
-            Closed+=delegate{tray.Visible=false;tray.ContextMenuStrip.Dispose();tray.Dispose();smallIcon.Dispose();};
+            Closed+=delegate{CloseMini();tray.Visible=false;tray.ContextMenuStrip.Dispose();tray.Dispose();smallIcon.Dispose();};
         }catch(Exception){notice.Text="Значок в области уведомлений недоступен";}
     }
     void UpdateAlerts(Account a){
@@ -137,7 +140,7 @@ public partial class Manager {
             button.Margin=new Thickness(0,0,0,4);
             button.Padding=new Thickness(11,0,11,0);
             button.Height=36;
-            if(selected)button.Background=B("#393126");
+            if(selected)button.Background=B(SelectedTone);
             menu.Children.Add(button);
         }
         settingsRail.Child=menu;
@@ -181,7 +184,7 @@ public partial class Manager {
         </Border>
         <ControlTemplate.Triggers>
           <Trigger Property='IsChecked' Value='True'>
-            <Setter TargetName='track' Property='Background' Value='#F1C16D'/>
+            <Setter TargetName='track' Property='Background' Value='{DynamicResource SelectionColor}'/>
             <Setter TargetName='thumb' Property='HorizontalAlignment' Value='Right'/>
             <Setter TargetName='thumb' Property='Fill' Value='#252525'/>
           </Trigger>
@@ -217,11 +220,11 @@ public partial class Manager {
         <ControlTemplate.Triggers>
           <Trigger Property='Tag' Value='compact'><Setter TargetName='dot' Property='Visibility' Value='Collapsed'/></Trigger>
           <Trigger Property='IsChecked' Value='True'>
-            <Setter TargetName='box' Property='Background' Value='#342E24'/>
-            <Setter TargetName='box' Property='BorderBrush' Value='#CCA65F'/>
-            <Setter TargetName='dot' Property='BorderBrush' Value='#F1C16D'/>
-            <Setter TargetName='fill' Property='Fill' Value='#F1C16D'/>
-            <Setter Property='Foreground' Value='#F1C16D'/>
+            <Setter TargetName='box' Property='Background' Value='{DynamicResource SelectionTone}'/>
+            <Setter TargetName='box' Property='BorderBrush' Value='{DynamicResource SelectionColor}'/>
+            <Setter TargetName='dot' Property='BorderBrush' Value='{DynamicResource SelectionColor}'/>
+            <Setter TargetName='fill' Property='Fill' Value='{DynamicResource SelectionColor}'/>
+            <Setter Property='Foreground' Value='{DynamicResource SelectionColor}'/>
           </Trigger>
           <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='#DFCA9E'/></Trigger>
           <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='box' Property='BorderBrush' Value='White'/></Trigger>
@@ -310,6 +313,7 @@ public partial class Manager {
     }
     void AppSettings(){
         Heading("Приложение");
+        AppearanceSettings();
         rows.Children.Add(SettingsPanel(
             Setting("Запуск с Windows","Открывать GPT Manager при входе в систему.",Startup(),ToggleStartup),Rule(),
             Setting("Запускать от имени администратора","При следующем запуске Windows запросит подтверждение. Запущенные программы могут получить те же права.",File.Exists(AdminFile),()=>Flip(AdminFile)),Rule(),
@@ -339,11 +343,13 @@ public partial class Manager {
         var check=ActionButton(checking?"Проверяем…":"Проверить обновления",()=>CheckUpdates(true),downloadIcon,true);
         check.IsEnabled=!checking;
         check.HorizontalAlignment=HorizontalAlignment.Left;
+        var history=Btn("История изменений",ScrollToHistory,false,gold,null,null,true);
         rows.Children.Add(SettingsPanel(
             Gap(VersionSummary(),0,18,0,18),Rule(),
             Gap(T("Автоматическое обновление",15,ink,true),0,16),
             Gap(Hint("При запуске или ручной проверке менеджер установит новую версию, если она доступна, и перезапустится. Настройки и профили сохранятся."),0,6),
-            Gap(check,0,16,0,18)));
+            Gap(Row(check,history),0,16,0,18)));
+        ReleaseHistory();
     }
     UIElement VersionSummary(){
         var brand=new DockPanel();
