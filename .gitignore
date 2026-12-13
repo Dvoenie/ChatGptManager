@@ -8,3 +8,5 @@
 /obj/
 /release-local/
 /SHA256-Setup.txt
+*.gptbackup
+*.gptbackup.bak

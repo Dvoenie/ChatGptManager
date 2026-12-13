@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -51,7 +51,8 @@ public partial class Manager {
             Setting(Lang.Get("Компактный список"),Lang.Get("Показывать профили строками на вкладке «Аккаунты»."),compactMode,ToggleCompact)),0,0,0,12));
     }
 
-    static string ShortPeriod(Quota q){
+    string ShortPeriod(Quota q){
+        if(Private&&!q.Automatic)return Lang.Get("Вручную");
         return q.Automatic?Lang.Period(q.Label.StartsWith("Codex · ")?q.Label.Substring(8):q.Label):q.Label;
     }
     static string Balance(Quota q){return q.Value<0?"—":q.Value+"%";}
@@ -64,6 +65,7 @@ public partial class Manager {
         return a.SkipAuto?Lang.Get("Только вручную"):a.KeepOpen?Lang.Get("Защищён"):DisplayTariff(a);
     }
     string DisplayTariff(Account a){
+        if(Private)return a.DetectedPlan;
         return a==external||a.Tariff=="Тариф не указан"?Lang.Get(a.Tariff):a.Tariff;
     }
     void SelectProfile(Account a){
@@ -76,25 +78,26 @@ public partial class Manager {
         var list=new StackPanel();
         foreach(var a in visible){
             bool current=a==external||a.Id==active,details=expanded==a.Id;
-            var name=T(a.Name,15,current?gold:ink,true);name.ToolTip=a.Name;
+            var name=T(GroupLabel(a),15,current?gold:ink,true);name.ToolTip=GroupLabel(a);
             var identity=Stack(name,Gap(T(ShortStatus(a),12,a.Unresponsive?red:muted),0,2));
             identity.Width=155;identity.VerticalAlignment=VerticalAlignment.Center;
             var limits=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
             foreach(var q in a.Limits){
                 var bar=Meter(q.Value,Tint(q.Value));bar.Height=5;bar.Margin=new Thickness(0,5,0,0);
                 var cell=Stack(Row(T(ShortPeriod(q),12,soft),T(Balance(q),14,Tint(q.Value),true)),bar);
-                cell.Width=125;cell.Margin=new Thickness(6,4,12,4);cell.ToolTip=(q.Automatic?Lang.Period(q.Label):q.Label)+" · "+q.Time();
+                cell.Width=125;cell.Margin=new Thickness(6,4,12,4);cell.ToolTip=ShortPeriod(q)+" · "+q.Time();
                 limits.Children.Add(cell);
             }
             if(a.Limits.Count==0)limits.Children.Add(T(Lang.Get("Нет данных"),13,muted));
             bool depleted=a.Remaining==-2;
             var open=Btn(a==external?Lang.Get("Показать"):!a.Desktop||a.Login=="Нужен вход"?Lang.Get("Войти"):depleted?Lang.Get("Лимит исчерпан"):current?Lang.Get("Текущий"):Lang.Get("Переключить"),
-                ()=>SelectProfile(a),false,depleted?red:current?gold:ink,null,Lang.Get("Открыть профиль «")+a.Name+"»",current||depleted);
+                ()=>SelectProfile(a),false,depleted?red:current?gold:ink,null,Lang.Get("Открыть профиль «")+CardName(a)+"»",current||depleted);
             var expand=Btn("",()=>{expanded=details?null:a.Id;Draw();},false,soft,
                 details?"M5 15 L12 8 L19 15":"M5 9 L12 16 L19 9",details?Lang.Get("Скрыть подробности"):Lang.Get("Подробнее"),true);
             var content=new DockPanel();content.Children.Add(identity);content.Children.Add(limits);
             var row=Wrap(Row(content,open,expand),current?SelectedTone:panel,11,new Thickness(14,9,8,9));
             row.BorderBrush=B(current?gold:line);row.BorderThickness=new Thickness(1);
+            Draggable(row,identity,a);
             list.Children.Add(Gap(row,0,0,0,7));
             if(details)list.Children.Add(Card(a));
         }
@@ -114,19 +117,19 @@ public partial class Manager {
         if(!next.IsEnabled)next.Opacity=0.5;
         var footer=Gap(next,0,10);DockPanel.SetDock(footer,Dock.Bottom);panelBody.Children.Add(footer);
         var profiles=new StackPanel();
-        foreach(var a in DisplayAccounts()){
+        foreach(var a in OrderedCards(DisplayAccounts(),"")){
             bool current=a==external||a.Id==active;
-            var button=Btn(a.Name,()=>SelectProfile(a),false,null,null,a.Name,true);
+            var button=Btn(CardName(a),()=>SelectProfile(a),false,null,null,CardName(a),true);
             button.Height=Double.NaN;button.Margin=new Thickness(0,6,0,0);
             button.Padding=new Thickness(11,9,11,9);button.HorizontalContentAlignment=HorizontalAlignment.Stretch;
             button.Background=B(current?SelectedTone:panel);button.IsEnabled=!launching&&!editing;
             var status=T(ShortStatus(a),12,a.Unresponsive?red:muted);
             status.MaxWidth=148;
-            var info=Stack(Row(T(a.Name,15,current?gold:ink,true),Gap(status,6)));
+            var info=Stack(Row(T(CardName(a),15,current?gold:ink,true),Gap(status,6)));
             var limits=new WrapPanel();
             foreach(var q in a.Limits){
                 var amount=T(ShortPeriod(q)+"  "+Balance(q),13,Tint(q.Value),true);
-                amount.MaxWidth=240;amount.ToolTip=(q.Automatic?Lang.Period(q.Label):q.Label)+" · "+q.Time();
+                amount.MaxWidth=240;amount.ToolTip=ShortPeriod(q)+" · "+q.Time();
                 limits.Children.Add(Gap(amount,0,5,16));
             }
             if(a.Limits.Count==0)limits.Children.Add(Gap(T(Lang.Get("Нет данных о лимитах"),12,muted),0,4));

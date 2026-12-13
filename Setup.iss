@@ -7,7 +7,11 @@ AppName=GPT Manager
 AppVersion={#AppVersion}
 AppPublisher=Dvoenie
 AppPublisherURL=https://github.com/Dvoenie/GptManager
+#ifdef SmokeTest
+DefaultDirName={tmp}\GPTManager-Test
+#else
 DefaultDirName={localappdata}\Programs\GPT Manager
+#endif
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

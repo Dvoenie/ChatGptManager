@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Collections.Generic;
@@ -164,7 +164,7 @@ public partial class Manager {
         usageProfile=selected.Id;
         var profiles=new WrapPanel();
         foreach(var a in accounts){
-            var pick=Btn(a.Name,()=>{usageProfile=a.Id;Draw();},a==selected,null,null,a.Name);
+            var pick=Btn(CardName(a),()=>{usageProfile=a.Id;Draw();},a==selected,null,null,CardName(a));
             pick.MaxWidth=210;pick.Height=32;pick.Margin=new Thickness(0,0,6,6);
             profiles.Children.Add(pick);
         }

@@ -53,7 +53,9 @@ public class Quota {
 }
 public class Account {
  public string Id=Guid.NewGuid().ToString("N"),Name="",Plan="";
- public bool Desktop,KeepOpen,SkipAuto;
+ public bool Desktop,KeepOpen,SkipAuto,Pinned;
+ public string Group="";
+ public int SortKey=int.MaxValue,Shortcut;
  public int Priority,LeaveAt,EnterAt=1;
  [XmlIgnore] public int MissedChecks;
  public bool Unresponsive {get{return MissedChecks>=2;}}
@@ -99,15 +101,21 @@ public partial class Manager:Window {
   if(File.Exists(file))using(var f=File.OpenRead(file))accounts=(List<Account>)xml.Deserialize(f);
   LoadPreferences();LoadAppearance();LoadProjects();Layout();
   SourceInitialized+=delegate{
+   if(Environment.GetCommandLineArgs().Contains("--test"))return;
    var src=HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
    hot=RegisterHotKey(src.Handle,1,0x4003,0x47);
+   keyWindow=src.Handle;RebindKeys();
+   PreviewKeyDown+=(s,e)=>{if(!editing&&e.Key==System.Windows.Input.Key.F&&System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control){e.Handled=true;SearchProfiles();}};
    src.AddHook(Hook);StartTray();Draw();StartMonitor();
   };
   var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(15)};
   timer.Tick+=delegate{if(!editing)RefreshTimes();};timer.Start();
  }
  IntPtr Hook(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled){
-  if(msg==0x312&&!editing){handled=true;try{Switch();}catch(Exception e){MessageBox.Show(e.Message);}}return IntPtr.Zero;
+  if(msg==0x312&&!editing){handled=true;try{
+    if(w.ToInt32()==1)Switch();
+    else {var picked=accounts.FirstOrDefault(x=>x.Shortcut>0&&x.Shortcut+100==w.ToInt32());if(picked!=null)SelectProfile(picked);}
+   }catch(Exception e){MessageBox.Show(e.Message);}}return IntPtr.Zero;
  }
  class Dialog:Window{
   public StackPanel body=new StackPanel();
@@ -139,6 +147,7 @@ public partial class Manager:Window {
   }
  }
  void Edit(Account a){
+  if(Private){notice.Text=Lang.Get("Сначала отключите скрытие данных.");return;}
   Account created=null;
   var d=new Dialog(this,a==null?Lang.Get("Добавить аккаунт"):Lang.Get("Изменить аккаунт"));
   var name=d.Field(Lang.Get("Как назвать аккаунт?"),a==null?"":a.Name);
@@ -147,6 +156,10 @@ public partial class Manager:Window {
   var keep=Setting(Lang.Get("Не закрывать окно"),Lang.Get("Оставлять открытым при любом переключении."),a!=null&&a.KeepOpen,delegate{});
   var skip=Setting(Lang.Get("Только вручную"),Lang.Get("Не переходить на этот профиль автоматически."),a!=null&&a.SkipAuto,delegate{});
   d.body.Children.Add(Gap(SettingsPanel(keep,Rule(),skip),0,16));
+  var group=d.Field(Lang.Get("Группа"),a==null?"":a.Group);
+  var key=d.Field(Lang.Get("Ctrl + Alt + цифра · пустое поле отключает"),a==null||a.Shortcut==0?"":(a.Shortcut%10).ToString());
+  var pin=Setting(Lang.Get("Закрепить"),Lang.Get("Показывать в начале списка."),a!=null&&a.Pinned,delegate{});
+  d.body.Children.Add(pin);
   var priority=d.Field(Lang.Get("Приоритет в «Умном выборе» · от 0 до 9, выше важнее"),(a==null?0:a.Priority).ToString());
   var leave=d.Field(Lang.Get("Автопереход с профиля при остатке, % · 0–99"),(a==null?0:a.LeaveAt).ToString());
   var enter=d.Field(Lang.Get("Минимум для автоперехода на профиль, % · 1–100"),(a==null?1:a.EnterAt).ToString());
@@ -157,15 +170,22 @@ public partial class Manager:Window {
    if(!int.TryParse(leave.Text,out l)||!int.TryParse(enter.Text,out e)||l<0||e>100||l>=e)
     throw new Exception(Lang.Get("Укажите целые проценты от 0 до 100. Порог входа должен быть выше порога ухода."));
    var s=name.Text.Trim();if(s.Length==0||accounts.Any(x=>x!=a&&String.Equals(x.Name,s,StringComparison.OrdinalIgnoreCase)))throw new Exception(Lang.Get("Укажите уникальное имя профиля."));
-   var item=a??new Account();item.Name=s;item.Plan=plan.Text.Trim()==""?"Тариф не указан":plan.Text.Trim();
+   int digit=0;
+   if(key.Text!=""){
+    if(key.Text.Length!=1||!int.TryParse(key.Text,out digit))throw new Exception(Lang.Get("Введите одну цифру."));
+    if(digit==0)digit=10;
+   }
+   ValidateKey(a,digit);
+   var item=a??new Account();item.Group=group.Text.Trim();item.Pinned=pin.IsChecked==true;item.Shortcut=digit;item.Name=s;item.Plan=plan.Text.Trim()==""?"Тариф не указан":plan.Text.Trim();
    item.KeepOpen=keep.IsChecked==true;item.SkipAuto=skip.IsChecked==true;
    item.Priority=p;item.LeaveAt=l;item.EnterAt=e;
-   if(a==null){accounts.Add(item);created=item;}Save();
+   if(a==null){accounts.Add(item);created=item;}Save();RebindKeys();
 
-  },a==null?null:(Action)(()=>{accounts.Remove(a);Save();ForgetUsage(a);}),a==null?Lang.Get("Создать и войти"):Lang.Get("Сохранить"));
+  },a==null?null:(Action)(()=>{accounts.Remove(a);RebindKeys();if(failedProfile==a)failedProfile=null;Save();ForgetUsage(a);}),a==null?Lang.Get("Создать и войти"):Lang.Get("Сохранить"));
   if(created!=null)Open(created);
  }
  void Limit(Account a,Quota q){
+  if(Private){notice.Text=Lang.Get("Сначала отключите скрытие данных.");return;}
   var d=new Dialog(this,Lang.Get("Лимит · ")+a.Name);
   var label=d.Field(Lang.Get("Модель или период"),q==null?Lang.Get("Основной"):q.Label);
   var left=d.Field(Lang.Get("Осталось, %   ·   оставьте пустым, если неизвестно"),q==null||q.Value<0?"":q.Value.ToString());
@@ -187,7 +207,7 @@ public partial class Manager:Window {
  }
  static void Check(bool ok){if(!ok)throw new Exception("Test failed");}
  void Test(){
-  TestUpdates();
+  TestUpdates();TestFeatures();
   TestPreferences();TestProjects();TestUsage();TestAppearance();TestLanguage();
   string t;Check(Quota.Parse("Использовано 32% сброс через 2 ч 15 мин",out t)=="68"&&Math.Abs((Quota.Read(t)-DateTime.Now).TotalMinutes-135)<1.1);
   Check(Quota.Parse("40% left resets 9:30 PM",out t)=="40"&&Quota.Read(t).Hour==21);
@@ -232,6 +252,7 @@ public partial class Manager:Window {
     LoadLanguage();
     var application=new Application();
     var manager=new Manager();
+    manager.BackupBeforeUpgrade();
     manager.Loaded+=manager.StartUpdates;
     application.Run(manager);
    }

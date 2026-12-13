@@ -79,14 +79,6 @@ public partial class Manager {
         }
         Draw();
     }
-    void EditNote(Project p){
-        var d=new Dialog(this,Lang.Get("Контекст · ")+ProjectName(p));
-        d.body.Children.Add(Gap(Hint(Lang.Get("Запишите цель, что уже сделано и следующий шаг. Заметка общая для ваших аккаунтов. Не указывайте пароли и ключи.")),0,12));
-        var box=d.Field(Lang.Get("Заметка для продолжения"),Note(p));
-        box.MaxLength=16000;box.Height=200;box.AcceptsReturn=true;box.TextWrapping=TextWrapping.Wrap;
-        box.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
-        d.Run(()=>WriteLocal(NoteFile(p),box.Text.Trim()),null,Lang.Get("Сохранить"));
-    }
     static string Draft(Project p,bool inline){
         string text=Lang.Get("Продолжим работу с проектом ")+p.Folder+Lang.Get(". Сверь текущее состояние файлов с инструкциями AGENTS.md, если они есть. Если это Git-репозиторий, проверь изменения через git status и git diff.");
         if(!File.Exists(NoteFile(p))||new FileInfo(NoteFile(p)).Length==0)return text+Lang.Get(" Уточни следующий шаг.");
@@ -108,7 +100,7 @@ public partial class Manager {
             pick.HorizontalAlignment=HorizontalAlignment.Left;pick.Margin=new Thickness(0,8,0,0);
             rows.Children.Add(pick);return;
         }
-        var choose=Btn(ProjectName(p),ShowProjects,false,gold,folderIcon,p.Folder,true);
+        var choose=Btn(Private?Lang.Get("Проекты"):ProjectName(p),ShowProjects,false,gold,folderIcon,Private?null:p.Folder,true);
         choose.HorizontalAlignment=HorizontalAlignment.Left;choose.MaxWidth=240;choose.Margin=new Thickness(0);
         var draft=Btn(Lang.Get("Контекст"),()=>EditNote(p),false,soft,pencil);
         var copy=Btn("",()=>CopyNote(p),false,soft,"M8 8 H20 V21 H8 Z M4 16 H3 V3 H15 V5",Lang.Get("Скопировать контекст"));
@@ -124,6 +116,7 @@ public partial class Manager {
     }
     void ProjectSettings(){
         Heading(Lang.Get("Общие проекты"));
+        if(Private){rows.Children.Add(Hint(Lang.Get("Сначала отключите скрытие данных.")));return;}
         if(projectError){rows.Children.Add(Hint(Lang.Get("Не удалось прочитать Data\\projects.json. Проверьте копию projects.json.bak.")));return;}
         rows.Children.Add(Hint(Lang.Get("При смене профиля менеджер попросит Codex открыть новый чат в выбранной папке. Проверьте аккаунт и черновик перед отправкой. История остаётся в исходном профиле.")));
         var add=Btn(Lang.Get("Добавить папку"),PickProject,true,null,plus);

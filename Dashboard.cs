@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -178,6 +178,7 @@ public partial class Manager {
         header.Height=64;header.BorderBrush=B(line);header.BorderThickness=new Thickness(0,0,0,1);
         DockPanel.SetDock(header,Dock.Top);shell.Children.Add(header);
         DockPanel.SetDock(updateBanner,Dock.Top);shell.Children.Add(updateBanner);
+        DockPanel.SetDock(countdownHost,Dock.Top);shell.Children.Add(countdownHost);
         var foot=Gap(Row(WithIcon(clock,notice),shortcut),28,12,28,18);
 
         DockPanel.SetDock(foot,Dock.Bottom);shell.Children.Add(foot);
@@ -247,7 +248,7 @@ public partial class Manager {
     UIElement LimitBlock(Account a,Quota q){
         var period=ShortPeriod(q);
         var label=T(period=="неделя"?Lang.Get("Неделя"):period=="5 ч"?Lang.Get("5 часов"):period,13,soft);
-        label.ToolTip=(q.Automatic?Lang.Period(q.Label):q.Label);
+        label.ToolTip=ShortPeriod(q);
         var amount=T(q.Value<0?"—":q.Value+"%",23,q.Value==0?red:ink,true);
         var meter=Meter(q.Value,Tint(q.Value));meter.Height=9;
         var time=T("",13,muted);
@@ -271,11 +272,11 @@ public partial class Manager {
     }
     UIElement Card(Account a){
         bool outside=a==external,current=outside||a.Id==active;
-        var letter=T(System.Globalization.StringInfo.GetNextTextElement(a.Name).ToUpper(),17,current?gold:soft,true);
+        var letter=T(System.Globalization.StringInfo.GetNextTextElement(CardName(a)).ToUpper(),17,current?gold:soft,true);
         letter.HorizontalAlignment=HorizontalAlignment.Center;
         var avatar=Wrap(letter,current?SelectedTone:"#383938",22,new Thickness(0));avatar.Width=avatar.Height=42;
-        var title=T(a.Name,17,ink,true);title.ToolTip=a.Name;
-        var meta=T(DisplayTariff(a)+(a.Masked==""?"":" · "+a.Masked),13,muted);meta.ToolTip=DisplayTariff(a)+" · "+Lang.Get(a.Login);
+        var title=T(GroupLabel(a),17,ink,true);title.ToolTip=GroupLabel(a);
+        var meta=T(DisplayTariff(a)+(Private||a.Masked==""?"":" · "+a.Masked),13,muted);meta.ToolTip=DisplayTariff(a)+" · "+Lang.Get(a.Login);
         var identity=new DockPanel();identity.Children.Add(Gap(avatar,0,0,12));identity.Children.Add(Stack(title,Gap(meta,0,2)));
         var saved=outside?accounts.FirstOrDefault(x=>x.Id==active):a;
         var edit=Btn("",()=>Edit(saved),false,muted,pencil,Lang.Get("Изменить аккаунт"),true);
@@ -297,12 +298,13 @@ public partial class Manager {
         bool login=!a.Desktop||a.Login=="Нужен вход",zero=a.Remaining==-2;
         string caption=login?Lang.Get("Войти"):zero?Lang.Get("Лимит исчерпан"):current?Lang.Get("Текущий"):Lang.Get("Переключить");
         var open=Btn(caption,()=>Open(a),login||(!zero&&!current),login?null:zero?red:current?gold:null,
-            login?arrow:zero?clock:current?tick:swap,Lang.Get("Открыть профиль «")+a.Name+"»",!login&&(current||zero));
+            login?arrow:zero?clock:current?tick:swap,Lang.Get("Открыть профиль «")+CardName(a)+"»",!login&&(current||zero));
         if(outside)open=Btn(a.Email==""?Lang.Get("Показать окно"):Lang.Get("Текущий · Показать"),FocusExternal,false,gold,tick,Lang.Get("Показать открытое окно Codex"),true);
         open.Margin=new Thickness(0,20,0,0);open.Height=38;
         var dock=new DockPanel();DockPanel.SetDock(open,Dock.Bottom);dock.Children.Add(open);dock.Children.Add(body);
         var card=Wrap(dock,panel,14,new Thickness(20));card.BorderBrush=B(current?gold:"#353635");card.BorderThickness=new Thickness(1);
         if(current)card.Background=Blend(SelectedTone,panel);
+        Draggable(card,identity,a);
         return Gap(card,6,6,6,6);
     }
     int balanceFilter;
@@ -311,7 +313,7 @@ public partial class Manager {
         return n==-2?2:n>0?1:3;
     }
     Account[] FilterAccounts(){
-        var all=DisplayAccounts().ToArray();
+        var all=OrderedCards(DisplayAccounts(),searchText).ToArray();
         var counts=new int[]{all.Length,0,0,0};
         foreach(var a in all)counts[BalanceGroup(a)]++;
         if(counts[balanceFilter]==0)balanceFilter=0;
@@ -334,13 +336,15 @@ public partial class Manager {
         return all.Where(a=>balanceFilter==0||BalanceGroup(a)==balanceFilter).ToArray();
     }
     void Overview(){
-        var status=Btn(Auto?Lang.Get("Автопереход включён"):Lang.Get("Автопереход выключен"),()=>Flip(toggleFile),false,soft,bolt,Lang.Get("Включить или выключить автопереход"),true);
-        status.Content=WithIcon(bolt,T(Auto?Lang.Get("Автопереход включён"):Lang.Get("Автопереход выключен"),13,soft),Auto?gold:muted);
+        var mode=!Auto?Lang.Get("Автопереход выключен"):AutoReady?Lang.Get("Автопереход включён"):Lang.Get("Автопереход на паузе");
+        var status=Btn(mode,()=>Flip(toggleFile),false,soft,bolt,Lang.Get("Включить или выключить автопереход"),true);
+        status.Content=WithIcon(bolt,T(mode,13,soft),AutoReady?gold:muted);
         var refresh=Btn("",Poll,false,soft,"M21 5 V11 H15 M20 10 A8 8 0 1 0 19 17",Lang.Get("Проверить лимиты"),true);
         var back=Btn("",Back,false,soft,backIcon,Lang.Get("Вернуться к предыдущему аккаунту"),true);
         back.IsEnabled=Previous()!=null;back.Opacity=back.IsEnabled?1:0.35;
         var add=Btn(Lang.Get("Добавить"),()=>Edit(null),false,ink,plus);
         if(accounts.Count==0&&external==null){
+            if(Private)QuickTools();
             rows.Children.Add(Row(T(Lang.Get("Аккаунты"),25,ink,true),status));
             var intro=Stack(T(Lang.Get("Добавьте первый аккаунт"),20,ink,true),
                 Gap(Paragraph(Lang.Get("Войдите в ChatGPT для Windows. После входа здесь появятся тариф, остаток Codex и время сброса.")),0,10,0,22));
@@ -352,6 +356,8 @@ public partial class Manager {
         }
         var view=Btn("",ToggleCompact,false,compactMode?gold:soft,compactMode?"M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 14 H21 V21 H14 Z":"M3 5 H21 M3 12 H21 M3 19 H21",compactMode?Lang.Get("Показать карточки"):Lang.Get("Компактный список"),true);
         rows.Children.Add(Row(T(Lang.Get("Аккаунты"),25,ink,true),status,back,refresh,view,add));
+        RetryPanel();
+        QuickTools();
         ProjectBar();
         var visible=FilterAccounts();
         if(compactMode){
@@ -369,12 +375,13 @@ public partial class Manager {
     }
     void RefreshTimes(){
 
+        if(pausedUntil!=default(DateTime)&&!Paused){pausedUntil=default(DateTime);Draw();return;}
         if(state!=State()){Draw();return;}
         foreach(var tick in ticks)tick();
     }
     void Draw(){
         SyncExternal();
-        RefreshMini();
+        CountdownBar();RefreshMini();
         ticks.Clear();rows.Children.Clear();state=State();
         shortcut.Text=hot?Lang.Get("Ctrl + Alt + G    Следующий аккаунт"):Lang.Get("Сочетание Ctrl + Alt + G занято");
         Tabs();grid=null;
@@ -411,7 +418,9 @@ public partial class Manager {
         projects.Items.Add(new Project{Id=Guid.NewGuid().ToString("N"),Folder=@"D:\Projects\Studio"});
         projects.Selected=projects.Items[0].Id;
         notice.Text=Lang.Get("Проверено в ")+DateTime.Now.ToString("HH:mm");active=accounts[0].Id;Draw();
+        pending=accounts[1];secondsLeft=8;Draw();Capture("countdown",780,510);CancelPending();Draw();
         Capture("dashboard",1060,670);Capture("compact",780,510);
+        failedProfile=accounts[0];switchIssue=SwitchIssue.Focus;Draw();Capture("retry",780,510);failedProfile=null;
         balanceFilter=2;Draw();Check(grid.Children.Count==1);
         balanceFilter=1;Draw();Check(grid.Children.Count==2);
         balanceFilter=3;Draw();Check(balanceFilter==0&&grid.Children.Count==3);
@@ -421,6 +430,7 @@ public partial class Manager {
         page=1;
         for(section=0;section<settingNames.Length;section++){
             Draw();Capture("settings-"+section,1000,620);Capture("settings-small-"+section,780,510);
+            if(section==2){scroll.ScrollToEnd();Capture("backup",780,510);scroll.ScrollToTop();}
             if(section==5){
                 ScrollToHistory();Capture("history",780,510);
                 scroll.ScrollToTop();
@@ -434,10 +444,12 @@ public partial class Manager {
         updateStatus=Lang.Get("Автопроверка при запуске");
         page=0;Draw();Capture("en-dashboard",1060,670);
         compactMode=true;Draw();Capture("en-list",780,510);compactMode=false;
+        failedProfile=accounts[0];switchIssue=SwitchIssue.Timeout;Draw();Capture("en-retry",780,510);failedProfile=null;
         page=2;Draw();Capture("en-about",780,510);
         page=1;
         for(section=0;section<settingNames.Length;section++){
             Draw();Capture("en-settings-"+section,780,510);
+            if(section==2){scroll.ScrollToEnd();Capture("en-backup",780,510);scroll.ScrollToTop();}
             if(section==5){ScrollToHistory();Capture("en-history",780,510);scroll.ScrollToTop();}
         }
         Lang.English=false;page=section=0;

@@ -1,3 +1,30 @@
+﻿## What's new in version 3.5.0
+
+- Capture progress, current state, next steps and checks. Existing free-form notes are preserved.
+- Compare revisions and restore one in the editor. Closing saves the draft. Cancel discards edits.
+- Optionally preview and add the Git branch, short commit hash and changed file count.
+
+## What's new in version 3.4.0
+
+- Press Ctrl + F to find a profile by name or group. Pin cards and drag their titles without changing switching priority.
+- Assign Ctrl + Alt + a digit to each profile. Hide names and email addresses when sharing your screen.
+
+## What's new in version 3.3.0
+
+- Preview the next profile and see why others were skipped. Simulate rules with sample balances.
+- Cancel during the 10-second countdown or pause for 15, 30 or 60 minutes. Quotas are checked again before switching.
+
+## What's new in version 3.2.0
+
+- Export and restore profiles, projects and preferences in App settings. Notes and usage history are optional. Sign-in data stays on this PC.
+- Review conflicts and missing folders before restoring. The manager saves a local backup first.
+
+## What's new in version 3.1.0
+
+- The Accounts tab explains why a switch failed. Retry looks for the profile's existing window first.
+- If the window stops responding or focus changes, previous windows stay open. Dismiss the message to resume automatic switching.
+- Copy diagnostics copies only the version, switch mode, reason code and elapsed time.
+
 ## What's new in version 3.0.1
 
 - The GitHub repository is now Dvoenie/GptManager. The app, installer and documentation use the new links. Existing settings and profiles are unchanged.

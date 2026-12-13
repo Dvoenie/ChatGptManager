@@ -51,9 +51,9 @@ public partial class Manager {
             .Select(x=>x.Account).FirstOrDefault();
     }
     long Rank(Account a){
-        if(strategy==1)return (accounts.IndexOf(a)-accounts.FindIndex(x=>x.Id==active)+accounts.Count)%Math.Max(1,accounts.Count);
+        if(strategy==1)return (accounts.FindIndex(x=>x.Id==a.Id)-accounts.FindIndex(x=>x.Id==active)+accounts.Count)%Math.Max(1,accounts.Count);
         if(strategy==2)return a.Limits.Where(x=>x.Value>0&&x.Reset>DateTime.Now).Select(x=>x.Reset.Ticks).DefaultIfEmpty(long.MaxValue).Min();
-        if(strategy==3)return accounts.IndexOf(a);
+        if(strategy==3)return accounts.FindIndex(x=>x.Id==a.Id);
         return 0;
     }
     void Record(string action,Account a,string status){
@@ -80,7 +80,8 @@ public partial class Manager {
                 while(menu.Count>0)menu[0].Dispose();
                 menu.Add(Lang.Get("Открыть GPT Manager"),null,(s,e)=>ShowManager());
                 menu.Add(Lang.Get("Следующий профиль"),null,(s,e)=>Switch());
-                foreach(var a in DisplayAccounts())menu.Add((a==external||a.Id==active?"✓ ":"")+a.Name.Replace("&","&&"),null,(s,e)=>{if(a==external)FocusExternal();else if(accounts.Contains(a))Open(a);});
+                if(pending!=null)menu.Add(Lang.Get("Отменить и поставить на паузу на 15 минут"),null,(s,e)=>PauseFor(15));
+                foreach(var a in OrderedCards(DisplayAccounts(),""))menu.Add((a==external||a.Id==active?"✓ ":"")+CardName(a).Replace("&","&&"),null,(s,e)=>{if(a==external)FocusExternal();else if(accounts.Contains(a))Open(a);});
                 menu.Add(Lang.Get("Завершить работу"),null,(s,e)=>Close());
             };
             StateChanged+=delegate{if(WindowState==WindowState.Minimized&&File.Exists(trayFile))Hide();};
@@ -96,7 +97,7 @@ public partial class Manager {
         bands[a.Id]=level;
         if(a.Id==active&&tray!=null)tray.Text="GPT Manager · Codex "+n+"%";
         if(!changed||tray==null||File.Exists(silentFile))return;
-        if(level<last||last==0)tray.ShowBalloonTip(4500,"GPT Manager",a.Name+Lang.Get(" · Остаток Codex ")+n+"%",Forms.ToolTipIcon.Info);
+        if(level<last||last==0)tray.ShowBalloonTip(4500,"GPT Manager",CardName(a)+Lang.Get(" · Остаток Codex ")+n+"%",Forms.ToolTipIcon.Info);
     }
     const string runKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     bool Startup(){
@@ -314,11 +315,13 @@ public partial class Manager {
     void AppSettings(){
         Heading(Lang.Get("Приложение"));
         AppearanceSettings();
+        rows.Children.Add(Gap(SettingsPanel(Setting(Lang.Get("Скрывать имена и почту"),Lang.Get("Окно, мини-панель, трей и уведомления."),Private,TogglePrivacy)),0,0,0,12));
         rows.Children.Add(SettingsPanel(
             Setting(Lang.Get("Запуск с Windows"),Lang.Get("Открывать GPT Manager при входе в систему."),Startup(),ToggleStartup),Rule(),
             Setting(Lang.Get("Запускать от имени администратора"),Lang.Get("При следующем запуске Windows запросит подтверждение. Запущенные программы могут получить те же права."),File.Exists(AdminFile),()=>Flip(AdminFile)),Rule(),
             Setting(Lang.Get("Сворачивать в трей"),Lang.Get("При сворачивании скрывать окно с панели задач. Крестик завершает работу менеджера."),File.Exists(trayFile),()=>Flip(trayFile)),Rule(),
             Setting(Lang.Get("Программная отрисовка"),Lang.Get("Отключить графическое ускорение ChatGPT при следующем запуске профиля. Может помочь при зависаниях."),Software,()=>Flip(gpuFile))));
+        BackupPanel();
     }
     void HistorySettings(){
         Heading(Lang.Get("История"));
@@ -332,7 +335,7 @@ public partial class Manager {
         var list=new StackPanel();
         foreach(var a in accounts.Where(x=>x.Desktop&&x.Opened!=default(DateTime)).OrderByDescending(x=>x.Opened)){
             if(list.Children.Count>0)list.Children.Add(Rule());
-            list.Children.Add(Gap(Row(Stack(T(a.Name,14,ink,true),T(a.Opened.ToString("dd.MM.yyyy   HH:mm"),13,muted)),
+            list.Children.Add(Gap(Row(Stack(T(CardName(a),14,ink,true),T(a.Opened.ToString("dd.MM.yyyy   HH:mm"),13,muted)),
                 Btn(Lang.Get("Открыть"),()=>Open(a),false,ink,arrow)),0,10,0,10));
         }
         if(list.Children.Count==0)list.Children.Add(Gap(Hint(Lang.Get("Здесь появятся профили, которые вы открывали.")),0,16,0,16));

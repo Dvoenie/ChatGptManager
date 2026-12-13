@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -56,8 +56,11 @@ public partial class Manager {
         if(selected.Same(previous))return previous;
         try{
             using(var query=new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId="+selected.Pid))
-            using(var result=query.Get()){
-                foreach(ManagementObject obj in result)selected.Command=obj["CommandLine"] as string;
+            {
+                query.Options.Timeout=TimeSpan.FromSeconds(2);
+                using(var result=query.Get()){
+                    foreach(ManagementObject obj in result)selected.Command=obj["CommandLine"] as string;
+                }
             }
         }catch(ManagementException){}catch(UnauthorizedAccessException){}catch(System.Runtime.InteropServices.COMException){}
         return selected;
@@ -97,6 +100,7 @@ public partial class Manager {
             card.Login="Нестандартный профиль · аккаунт не определён";
             Draw();return;
         }
+        int generation=launchGeneration;
         refreshingExternal=true;
         lastExternalRead=DateTime.UtcNow;
         Result result=null;
@@ -104,7 +108,7 @@ public partial class Manager {
         catch(Exception){ /* ApplyResult displays the connection error. */ }
         finally{refreshingExternal=false;}
         if(card!=external||!window.Same(Inspect(window.Pid)))return;
-        if(launching){lastExternalRead=DateTime.MinValue;return;}
+        if(!CanApply(generation,launchGeneration,launching,window,observed)){lastExternalRead=DateTime.MinValue;return;}
         card.Limits.Clear();card.Masked=card.DetectedPlan="";
         ApplyResult(card,result);
         if(result!=null&&result.account==null)card.Login="В стандартном профиле вход не найден";
@@ -112,7 +116,7 @@ public partial class Manager {
         else lastExternalRead=DateTime.MinValue;
     }
     void SelectWindow(DesktopWindow window){
-        observed=window;
+        CancelPending();observed=window;
         external=null;active="";
         if(tray!=null)tray.Text="GPT Manager";
         if(window==null)return;
@@ -180,7 +184,7 @@ public partial class Manager {
                 var status=a.Unresponsive?Lang.Get("Окно не отвечает"):Lang.Get("Окно отвечает или закрыто");
                 if(a!=external)Record(Lang.Get("Проверка окна"),a,status);
                 if(a.Unresponsive&&tray!=null&&!System.IO.File.Exists(silentFile))
-                    tray.ShowBalloonTip(4500,"GPT Manager",a.Name+" · "+status, System.Windows.Forms.ToolTipIcon.Warning);
+                    tray.ShowBalloonTip(4500,"GPT Manager",CardName(a)+" · "+status, System.Windows.Forms.ToolTipIcon.Warning);
             }
             if(changed)Draw();
         }catch(Exception){notice.Text=Lang.Get("Не удалось проверить отклик окна");}
