@@ -53,7 +53,9 @@ public class Quota {
 }
 public class Account {
  public string Id=Guid.NewGuid().ToString("N"),Name="",Plan="";
- public bool Desktop;
+ public bool Desktop,KeepOpen,SkipAuto;
+ [XmlIgnore] public int MissedChecks;
+ public bool Unresponsive {get{return MissedChecks>=2;}}
  [XmlIgnore] public string Login="Не проверен",DetectedPlan="",Masked="",Email="";
  public string Tariff {get{return String.IsNullOrEmpty(DetectedPlan)?Plan:DetectedPlan;}}
  public int DesktopPid;
@@ -86,7 +88,7 @@ public partial class Manager:Window {
   if(prev!=null)Open(prev);else notice.Text="Сначала откройте два разных профиля";
  }
  Account Next(string exclude=null){
-  return accounts.Where(a=>a.Id!=(exclude??active)&&a.Login!="Нужен вход"&&a.Remaining!=-2).OrderBy(a=>Rank(a)).ThenByDescending(a=>a.Remaining).ThenBy(a=>a.Opened).FirstOrDefault();
+  return Choose(accounts.Where(a=>a.Id!=(exclude??active)&&!a.Unresponsive&&a.Login!="Нужен вход"&&a.Remaining!=-2));
  }
  void Switch(){
   var a=Next();if(a!=null)Open(a);else{WindowState=WindowState.Normal;Activate();MessageBox.Show(this,"Добавьте другой аккаунт или обновите остатки.","GPT Manager");}
@@ -94,7 +96,7 @@ public partial class Manager:Window {
  public Manager(){
   Directory.CreateDirectory(root);
   if(File.Exists(file))using(var f=File.OpenRead(file))accounts=(List<Account>)xml.Deserialize(f);
-  LoadPreferences();Layout();
+  LoadPreferences();LoadProjects();Layout();
   SourceInitialized+=delegate{
    var src=HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);
    hot=RegisterHotKey(src.Handle,1,0x4003,0x47);
@@ -140,9 +142,13 @@ public partial class Manager:Window {
   var name=d.Field("Как назвать аккаунт?",a==null?"":a.Name);
   var plan=d.Field("Тариф или рабочее пространство",a==null?"":a.Plan);
   var hint=T(a==null?"Войдите в ChatGPT для Windows в новом профиле.":"Имя и тариф изменятся только в GPT Manager.",13,muted);hint.Margin=new Thickness(0,15,0,0);d.body.Children.Add(hint);
+  var keep=Setting("Не закрывать окно","Оставлять открытым при любом переключении.",a!=null&&a.KeepOpen,delegate{});
+  var skip=Setting("Только вручную","Исключить из автоматического выбора при 0%.",a!=null&&a.SkipAuto,delegate{});
+  d.body.Children.Add(Gap(SettingsPanel(keep,Rule(),skip),0,16));
   d.Run(()=>{
    var s=name.Text.Trim();if(s.Length==0||accounts.Any(x=>x!=a&&String.Equals(x.Name,s,StringComparison.OrdinalIgnoreCase)))throw new Exception("Укажите уникальное имя профиля.");
    var item=a??new Account();item.Name=s;item.Plan=plan.Text.Trim()==""?"Тариф не указан":plan.Text.Trim();
+   item.KeepOpen=keep.IsChecked==true;item.SkipAuto=skip.IsChecked==true;
    if(a==null){accounts.Add(item);created=item;}Save();
 
   },a==null?null:(Action)(()=>{accounts.Remove(a);Save();}),a==null?"Создать и войти":"Сохранить");
@@ -171,7 +177,7 @@ public partial class Manager:Window {
  static void Check(bool ok){if(!ok)throw new Exception("Test failed");}
  void Test(){
   TestUpdates();
-  TestPreferences();
+  TestPreferences();TestProjects();
   string t;Check(Quota.Parse("Использовано 32% сброс через 2 ч 15 мин",out t)=="68"&&Math.Abs((Quota.Read(t)-DateTime.Now).TotalMinutes-135)<1.1);
   Check(Quota.Parse("40% left resets 9:30 PM",out t)=="40"&&Quota.Read(t).Hour==21);
   Check(Quota.Parse("Осталось 5%. Сброс в 19:30",out t)=="5"&&Quota.Read(t).Hour==19);

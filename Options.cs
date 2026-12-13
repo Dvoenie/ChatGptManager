@@ -11,9 +11,10 @@ using Microsoft.Win32;
 public partial class Manager {
     static readonly string version=typeof(Manager).Assembly.GetName().Version.ToString(3);
     readonly DispatcherTimer monitor=new DispatcherTimer();
-    int Interval=60, strategy;
+    const int Smart=4;
+    int Interval=60, strategy=Smart;
     static readonly int[] periods={30,60,120,300};
-    static readonly string[] strategies={"Больше остатка","По кругу","Ближайший сброс","Приоритет списка"};
+    static readonly string[] strategies={"Больше остатка","По кругу","Ближайший сброс","Приоритет списка","Умный выбор"};
     string settingsPath=Path.Combine(root,"preferences.txt");
     string trayFile=Path.Combine(root,"tray");
     string silentFile=Path.Combine(root,"silent");
@@ -35,6 +36,17 @@ public partial class Manager {
         Interval=seconds;
         strategy=choice;
         monitor.Interval=TimeSpan.FromSeconds(Interval);
+    }
+    Account Choose(IEnumerable<Account> eligible){
+        if(strategy!=Smart)return eligible.OrderBy(a=>Rank(a)).ThenByDescending(a=>a.Remaining)
+            .ThenBy(a=>a.Opened).FirstOrDefault();
+        var now=DateTime.Now;
+        return eligible.Select(a=>new {Account=a,Limits=a.Limits.Where(q=>q.Automatic).ToArray()})
+            .OrderByDescending(x=>x.Limits.Select(q=>q.Value).DefaultIfEmpty(-1).Min())
+            .ThenByDescending(x=>x.Limits.Select(q=>q.Value).DefaultIfEmpty(-1).Average())
+            .ThenBy(x=>x.Limits.Where(q=>q.Reset>now).Select(q=>q.Reset).DefaultIfEmpty(DateTime.MaxValue).Min())
+            .ThenByDescending(x=>x.Account.Remaining).ThenBy(x=>x.Account.Opened)
+            .Select(x=>x.Account).FirstOrDefault();
     }
     long Rank(Account a){
         if(strategy==1)return (accounts.IndexOf(a)-accounts.FindIndex(x=>x.Id==active)+accounts.Count)%Math.Max(1,accounts.Count);
@@ -94,8 +106,8 @@ public partial class Manager {
     }
     const string windowsIcon="M3 4 H10 V11 H3 Z M14 4 H21 V11 H14 Z M3 15 H10 V22 H3 Z M14 15 H21 V22 H14 Z";
     const string downloadIcon="M12 3 V15 M7 10 L12 15 L17 10 M3 15 V20 H21 V15";
-    static readonly string[] settingNames={"Переключение","Лимиты Codex","Приложение","История","Обновления"};
-    static readonly string[] settingIcons={swap,graph,windowsIcon,clock,downloadIcon};
+    static readonly string[] settingNames={"Переключение","Лимиты Codex","Приложение","История","Общие проекты","Обновления"};
+    static readonly string[] settingIcons={swap,graph,windowsIcon,clock,folderIcon,downloadIcon};
     readonly Border settingsRail=new Border{
         Width=218,Background=B("#191919"),Padding=new Thickness(14,24,14,0),
         BorderBrush=B(line),BorderThickness=new Thickness(0,0,1,0),Visibility=Visibility.Collapsed
@@ -114,7 +126,7 @@ public partial class Manager {
             },false,null,null,null,true);
             string color=selected?gold:soft;
             UIElement item=WithIcon(settingIcons[i],T(settingNames[i],14,color,selected),color,18);
-            if(i==4){
+            if(i==5){
                 menu.Children.Add(Gap(Rule(),10,12,10,12));
                 item=Row(item,T(version,12,selected?gold:muted));
             }
@@ -132,7 +144,8 @@ public partial class Manager {
             case 1: LimitSettings();break;
             case 2: AppSettings();break;
             case 3: HistorySettings();break;
-            case 4: UpdateSettings();break;
+            case 4: ProjectSettings();break;
+            case 5: UpdateSettings();break;
         }
     }
 
@@ -232,11 +245,11 @@ public partial class Manager {
         page=1;
         section=0;
         Draw();
-        var choices=rows.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Single();
+        var choices=rows.Children.OfType<Grid>().Single();
         var options=choices.Children.OfType<RadioButton>().ToArray();
-        Check(options.Length==strategies.Length&&options[0].IsChecked==true);
+        Check(options.Length==strategies.Length&&options[Smart].IsChecked==true);
         options[2].IsChecked=true;
-        Check(strategy==2&&options[0].IsChecked==false);
+        Check(strategy==2&&options[Smart].IsChecked==false);
         section=1;
         Draw();
         var group=(StackPanel)((Border)rows.Children[1]).Child;
@@ -244,7 +257,7 @@ public partial class Manager {
         ((RadioButton)times.Children[3]).IsChecked=true;
         var saved=new Manager();
         Check(saved.strategy==2&&saved.Interval==300&&monitor.Interval==TimeSpan.FromMinutes(5));
-        SavePreference(60,0);
+        SavePreference(60,Smart);
         section=page=0;
     }
 
@@ -253,14 +266,21 @@ public partial class Manager {
         rows.Children.Add(SettingsPanel(
             Setting("Автопереход при 0%","Когда лимит Codex исчерпан, перейти на доступный профиль.",Auto,()=>Flip(toggleFile)),
             Rule(),
-            Setting("Закрывать другие окна ChatGPT","Сначала сохраните работу. Окна закроются после перехода.",CloseOthers,()=>Flip(keepFile))));
+            Setting("Закрывать другие окна ChatGPT","Только окна менеджера без защиты. Сначала сохраните работу.",CloseOthers,()=>Flip(keepFile)),
+            Rule(),
+            Setting("Беречь задачи при автопереходе","При 0% оставить все окна открытыми. Состояние задач неизвестно.",ProtectAuto,()=>Flip(closeAutoFile))));
         rows.Children.Add(Gap(T("Как выбирать следующий профиль",17,ink,true),0,14,0,8));
-        string[] hints={"По наименьшему из остатков","Следующий по списку","Лимит вернётся раньше","Первый доступный в списке"};
-        var choices=new System.Windows.Controls.Primitives.UniformGrid{Columns=2,Margin=new Thickness(-5,-5,-5,-5)};
+        string[] hints={"По наименьшему из остатков","Следующий по списку","Лимит вернётся раньше","Первый доступный в списке","Сначала сравнить меньший остаток, затем средний и ближайший сброс"};
+        var choices=new Grid{Margin=new Thickness(-5,-5,-5,-5)};
+        for(int i=0;i<2;i++)choices.ColumnDefinitions.Add(new ColumnDefinition());
+        for(int i=0;i<3;i++)choices.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
         for(int i=0;i<strategies.Length;i++){
             int index=i;
             var option=Choice(strategies[i],hints[i],strategy==i,()=>SavePreference(Interval,index));
             option.Margin=new Thickness(5);
+            if(i==Smart)Grid.SetColumnSpan(option,2);
+            else {Grid.SetRow(option,1+i/2);Grid.SetColumn(option,i%2);}
+            option.TabIndex=i==Smart?0:i+1;
             choices.Children.Add(option);
         }
         rows.Children.Add(choices);

@@ -146,7 +146,49 @@ public partial class Manager {
         }catch(Exception){notice.Text="Не удалось определить окно Codex";}
         finally{scanning=false;}
     }
+    bool checkingHealth;
+    static bool WindowResponds(DesktopWindow window){
+        if(window==null||!window.Same(Inspect(window.Pid)))return true;
+        var handles=ProfileWindows(window.Pid);
+        return handles.All(h=>Responsive(h,window.Pid));
+    }
+    static bool UpdateHealth(Account a,bool responding){
+        bool was=a.Unresponsive;
+        a.MissedChecks=responding?0:Math.Min(2,a.MissedChecks+1);
+        return was!=a.Unresponsive;
+    }
+    async void CheckHealth(){
+        if(checkingHealth||editing||launching)return;
+        checkingHealth=true;
+        try{
+            int generation=launchGeneration;
+            var selected=observed;
+            var targets=accounts.Where(a=>a.DesktopPid>0||a.MissedChecks>0)
+                .ToDictionary(a=>a,a=>new DesktopWindow{Pid=a.DesktopPid,Started=a.ProcessTicks});
+            var current=external??accounts.FirstOrDefault(a=>a.Id==active);
+            if(current!=null&&selected!=null)targets[current]=selected;
+            var reports=await Task.WhenAll(targets.Select(pair=>Task.Run(()=>new {
+                Card=pair.Key,Responding=WindowResponds(pair.Value)
+            })));
+            if(generation!=launchGeneration||selected!=observed||editing||launching)return;
+            bool changed=false;
+            foreach(var report in reports){
+                var a=report.Card;
+                if(a!=external&&!accounts.Contains(a))continue;
+                if(!UpdateHealth(a,report.Responding))continue;
+                changed=true;
+                var status=a.Unresponsive?"Окно не отвечает":"Окно отвечает или закрыто";
+                if(a!=external)Record("Проверка окна",a,status);
+                if(a.Unresponsive&&tray!=null&&!System.IO.File.Exists(silentFile))
+                    tray.ShowBalloonTip(4500,"GPT Manager",a.Name+" · "+status, System.Windows.Forms.ToolTipIcon.Warning);
+            }
+            if(changed)Draw();
+        }catch(Exception){notice.Text="Не удалось проверить отклик окна";}
+        finally{checkingHealth=false;}
+    }
     void StartMonitor(){
+        var health=new DispatcherTimer{Interval=TimeSpan.FromSeconds(5)};
+        health.Tick+=delegate{CheckHealth();};health.Start();
         var focus=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
         focus.Tick+=delegate{FollowWindow();};focus.Start();
         Activated+=delegate{FollowWindow((DateTime.UtcNow-lastExternalRead).TotalSeconds>5);};
@@ -155,6 +197,30 @@ public partial class Manager {
         Poll();
     }
 
+    void TestSwitching(){
+        var app=new Manager{strategy=Smart};
+        var a=new Account{Name="A"};var b=new Account{Name="B"};var c=new Account{Name="C"};
+        app.accounts=new List<Account>{a,b,c};app.active=a.Id;
+        var fresh=new HashSet<string>{a.Id,b.Id,c.Id};
+        foreach(var item in app.accounts){
+            item.Limits.Add(new Quota{Automatic=true,Left=60,Reset=DateTime.Now.AddHours(3)});
+            item.Limits.Add(new Quota{Automatic=true,Left=80,Reset=DateTime.Now.AddDays(4)});
+        }
+        a.Limits[0].Left=0;
+        c.Limits[0].Left=99;c.Limits[1].Left=5;
+        Check(app.Candidate(fresh)==b);
+        c.Limits[1].Left=60;Check(app.Candidate(fresh)==c);
+        c.Limits[0].Left=80;b.Limits[0].Reset=DateTime.Now.AddMinutes(15);
+        Check(app.Candidate(fresh)==b);
+        b.SkipAuto=b.KeepOpen=true;Check(app.Candidate(fresh)==c&&app.Next()==b);
+        Check(!UpdateHealth(c,false)&&app.Candidate(fresh)==null);
+        Check(UpdateHealth(c,false)&&c.Unresponsive&&UpdateHealth(c,true)&&app.Candidate(fresh)==c);
+        c.Limits[1].Reset=DateTime.Now.AddSeconds(-1);Check(app.Candidate(fresh)==null);
+        Check(app.AllowCleanup(false)&&!app.AllowCleanup(true));
+        app.Flip(app.closeAutoFile);Check(app.AllowCleanup(true));app.Flip(app.closeAutoFile);
+        app.Save();
+        var saved=new Manager().accounts[1];Check(saved.KeepOpen&&saved.SkipAuto);
+    }
     void TestDetection(){
         var a=accounts[0];var b=accounts[1];
         a.DesktopPid=42;a.ProcessTicks=123;

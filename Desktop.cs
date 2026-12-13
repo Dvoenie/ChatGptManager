@@ -72,12 +72,17 @@ public partial class Manager {
         }catch(ManagementException){}catch(UnauthorizedAccessException){}catch(System.Runtime.InteropServices.COMException){}
         return 0;
     }
-    Process Launch(string dir){
+    ProcessStartInfo ProjectStart(string exe,string dir,string link){
+        var info=StartInfo(exe,dir,true,Software);
+        if(link!=null)info.Arguments+=" \""+link+"\"";
+        return info;
+    }
+    Process Launch(string dir,string link){
         var exe=DesktopExe();
-        try{return Process.Start(StartInfo(exe,dir,true,Software));}
+        try{return Process.Start(ProjectStart(exe,dir,link));}
         catch(System.ComponentModel.Win32Exception){
             if(!exe.EndsWith("chatgpt-desktop.exe",StringComparison.OrdinalIgnoreCase))throw;
-            return Process.Start(StartInfo(DesktopExe(false),dir,true,Software));
+            return Process.Start(ProjectStart(DesktopExe(false),dir,link));
         }
     }
     delegate bool Visitor(IntPtr h,IntPtr data);
@@ -136,6 +141,8 @@ public partial class Manager {
     }
     string keepFile=Path.Combine(root,"keep-windows");
     string gpuFile=Path.Combine(root,"hardware-rendering");
+    string closeAutoFile=Path.Combine(root,"close-on-auto");
+    bool ProtectAuto {get{return !File.Exists(closeAutoFile);}}
     bool CloseOthers {get{return !File.Exists(keepFile);}}
     bool Software {get{return !File.Exists(gpuFile);}}
     [DllImport("user32.dll",SetLastError=true)]
@@ -194,15 +201,18 @@ public partial class Manager {
             if(pid<=0||pid==target||ProfileWindows(pid).Count==0)return true;
             if(!Verified(a,target))return false;
             foreach(var h in ProfileWindows(pid)){
-                if(!Focused(target)||!OwnedBy(h,pid)||!PostMessage(h,0x10,IntPtr.Zero,IntPtr.Zero))return false;
+                if(a.KeepOpen||!Responsive(h,pid)||!Focused(target)||!OwnedBy(h,pid)||!PostMessage(h,0x10,IntPtr.Zero,IntPtr.Zero))return false;
             }
             for(int i=0;i<12&&ProfileWindows(pid).Count>0;i++)System.Threading.Thread.Sleep(125);
             return ProfileWindows(pid).Count==0;
         }catch(Exception){return false;}
     }
-    async Task<int> ClosePreviousWindows(Account current,int pid){
-        if(!CloseOthers||!Focused(pid))return 0;
-        var others=accounts.Where(x=>x!=current&&x.Desktop&&x.DesktopPid>0&&x.DesktopPid!=pid).ToArray();
+    bool AllowCleanup(bool automatic){
+        return CloseOthers&&(!automatic||!ProtectAuto);
+    }
+    async Task<int> ClosePreviousWindows(Account current,int pid,bool automatic){
+        if(!AllowCleanup(automatic)||!Focused(pid))return 0;
+        var others=accounts.Where(x=>x!=current&&!x.KeepOpen&&!x.Unresponsive&&x.Desktop&&x.DesktopPid>0&&x.DesktopPid!=pid).ToArray();
         var result=await Task.WhenAll(others.Select(x=>Task.Run(()=>CloseManaged(x,pid))));
         return result.Count(x=>!x);
     }
@@ -213,19 +223,30 @@ public partial class Manager {
     }
     bool launching,polling;
     TextBlock notice=T("Лимиты Codex обновляются раз в минуту",13,muted);
-    async void Open(Account a,bool automatic=false){
+    async void Open(Account a,bool automatic=false,bool continueProject=false){
         if(launching){notice.Text="Дождитесь открытия окна ChatGPT";return;}
         launching=true;launchGeneration++;
         notice.Text="Открываем «"+a.Name+"»…";
         try{
+            var project=continueProject||a.Id!=active||external!=null?SelectedProject:null;
+            bool missing=project!=null&&!Directory.Exists(project.Folder);
+            string link=project==null||missing?null:ProjectLink(project);
+            if(missing&&continueProject)throw new IOException("Папка проекта недоступна. Выберите другую папку в настройках.");
             string dir=Profile(a);
             int pid=await Task.Run(()=>Instance(dir,a));
             bool shown=await Reveal(pid,false);
+            if(shown&&link!=null){
+                // Forward the deep link to this Electron profile, never to the global protocol handler.
+                using(var relay=Launch(dir,link)){
+                    await Task.Delay(350);
+                    if(relay.HasExited&&relay.ExitCode!=0)throw new IOException("Codex не принял ссылку на проект.");
+                }
+            }
             // Never show a hidden Electron helper window as the profile.
             if(!shown&&FindWindowFor(pid,false)==IntPtr.Zero){
                 // Closing the last window may leave Electron running in the tray.
                 notice.Text="Восстанавливаем окно «"+a.Name+"»…";
-                using(var proc=Launch(dir)){
+                using(var proc=Launch(dir,link)){
                     for(int i=0;i<36&&!shown;i++){
                         await Task.Delay(250);
                         if(pid==0||i%6==5){
@@ -255,12 +276,14 @@ public partial class Manager {
             }
             external=null;
             observed=new DesktopWindow{Pid=pid,Started=a.ProcessTicks};
+            a.MissedChecks=0;
             a.Desktop=true;active=a.Id;a.Opened=DateTime.Now;
             Save();Draw();
-            int left=await ClosePreviousWindows(a,pid);
+            int left=continueProject||missing?0:await ClosePreviousWindows(a,pid,automatic);
             Record(automatic?"Автопереход":"Открытие",a,left==0?"Готово":"Остались окна");
             if(left>0){notice.Text="Профиль открыт. Не удалось закрыть других окон: "+left;return;}
-            notice.Text="Открыт профиль «"+a.Name+"»";
+            if(missing){notice.Text="Профиль открыт, папка недоступна. Другие окна сохранены.";return;}
+            notice.Text=link==null?"Открыт профиль «"+a.Name+"»":"Проверьте папку в Codex · "+ProjectName(project);
         }catch(Exception e){
             Record("Открытие",a,"Ошибка");
             notice.Text="Не удалось открыть «"+a.Name+"»";
@@ -367,9 +390,8 @@ public partial class Manager {
     Account Candidate(HashSet<string> fresh){
         if(external!=null)return null;
         var current=accounts.FirstOrDefault(a=>a.Id==active);
-        if(current==null||!fresh.Contains(active)||!current.Limits.Any(q=>q.Automatic&&q.Value==0))return null;
-        return accounts.Where(a=>a.Id!=active&&fresh.Contains(a.Id)&&a.Remaining>0)
-            .OrderBy(a=>Rank(a)).ThenByDescending(a=>a.Remaining).FirstOrDefault();
+        if(current==null||current.MissedChecks>0||!fresh.Contains(active)||!current.Limits.Any(q=>q.Automatic&&q.Value==0))return null;
+        return Choose(accounts.Where(a=>a.Id!=active&&!a.SkipAuto&&a.MissedChecks==0&&fresh.Contains(a.Id)&&a.Remaining>0));
     }
     async void Poll(){
         FollowWindow(true);
@@ -399,7 +421,14 @@ public partial class Manager {
                 "Codex обновлён для "+fresh.Count+" из "+profiles.Length+". Проверьте вход и подключение.";
             if(Auto&&!scanning&&!launching&&!editing&&initialActive==active){
                 var next=Candidate(fresh);
-                if(next!=null)Open(next,true);
+                if(next!=null){
+                    var source=observed;
+                    if(source==null)return;
+                    var window=await Task.Run(()=>DetectWindow(source));
+                    if(window!=source||source!=observed||generation!=launchGeneration||initialActive!=active||
+                        !Auto||editing||launching||Candidate(fresh)!=next)return;
+                    Open(next,true);
+                }
             }
         }catch(Exception e){notice.Text=e.Message;}
         finally{polling=false;}
@@ -451,6 +480,7 @@ public partial class Manager {
         Check(!MatchesProfile("ChatGPT.exe --user-data-dir=C:\\dir\\desktop2",@"C:\dir"));
         Check(!MatchesProfile("ChatGPT.exe --type=renderer --user-data-dir=C:\\dir\\desktop",@"C:\dir"));
         Check(!Verified(new Account{DesktopPid=1,ProcessTicks=1},1));
+        TestSwitching();
         var d=Path.Combine(root,"probe");
         var info=StartInfo("chatgpt-desktop.exe",d,true);
         Check(info.Arguments.Contains("--disable-gpu")&&!StartInfo("ChatGPT.exe",d,true,false).Arguments.Contains("--disable-gpu"));
@@ -470,7 +500,7 @@ public partial class Manager {
         accounts.Add(c);
         strategy=1;Check(Rank(b)<Rank(c));
         strategy=3;Check(Rank(a)<Rank(b));
-        strategy=0;accounts.Remove(c);
+        strategy=Smart;accounts.Remove(c);
         a.Opened=DateTime.Now;
         Save();
         var restored=new Manager();

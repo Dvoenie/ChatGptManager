@@ -280,6 +280,9 @@ public partial class Manager {
         foreach(var b in new[]{edit,add}){b.Margin=new Thickness(0);b.Padding=new Thickness(4);b.Height=30;}
         var body=Stack(saved==null?(UIElement)identity:Row(identity,edit,add),Gap(Rule(),0,19));
         if(outside)body.Children.Add(Gap(T("Открыт вне менеджера",13,gold,true),0,10));
+        if(a.Unresponsive)body.Children.Add(Gap(T("Окно не отвечает",13,red,true),0,10));
+        if(!outside&&(a.KeepOpen||a.SkipAuto))
+            body.Children.Add(Gap(T(a.KeepOpen?(a.SkipAuto?"Защищён · Только вручную":"Защищён от закрытия"):"Только вручную",13,gold,true),0,10));
         if(a.Desktop&&a.Login!="Вход выполнен"&&a.Login!="Не проверен")
             body.Children.Add(Gap(Paragraph(a.Login+(a.Login=="Ошибка связи"?" · Данные могут устареть":"")),0,10));
         if(!outside&&a.Limits.Count==0){
@@ -315,6 +318,7 @@ public partial class Manager {
             rows.Children.Add(Gap(Wrap(intro,panel,14,new Thickness(28)),0,20));return;
         }
         rows.Children.Add(Row(T("Аккаунты",25,ink,true),status,back,refresh,add));
+        ProjectBar();
         grid=new Grid{Margin=new Thickness(-6,14,-6,0)};columns=0;
         foreach(var a in DisplayAccounts())grid.Children.Add(Card(a));
         rows.Children.Add(grid);Reflow();
@@ -358,6 +362,8 @@ public partial class Manager {
             a.Limits.Add(new Quota{Automatic=true,Label="Codex · неделя",Left=new[]{42,75,28}[accounts.Count],Reset=DateTime.Now.AddDays(3+accounts.Count),Updated=DateTime.Now});
             accounts.Add(a);
         }
+        projects.Items.Add(new Project{Id=Guid.NewGuid().ToString("N"),Folder=@"D:\Projects\Studio"});
+        projects.Selected=projects.Items[0].Id;
         notice.Text="Проверено в "+DateTime.Now.ToString("HH:mm");active=accounts[0].Id;Draw();
         Capture("dashboard",960,570);Capture("compact",780,580);
         page=1;
