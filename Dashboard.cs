@@ -267,27 +267,32 @@ public partial class Manager {
         return block;
     }
     UIElement Card(Account a){
-        bool current=a.Id==active;
+        bool outside=a==external,current=outside||a.Id==active;
         var letter=T(System.Globalization.StringInfo.GetNextTextElement(a.Name).ToUpper(),17,current?gold:soft,true);
         letter.HorizontalAlignment=HorizontalAlignment.Center;
         var avatar=Wrap(letter,current?"#51422C":"#383938",22,new Thickness(0));avatar.Width=avatar.Height=42;
         var title=T(a.Name,17,ink,true);title.ToolTip=a.Name;
         var meta=T(a.Tariff+(a.Masked==""?"":" · "+a.Masked),13,muted);meta.ToolTip=a.Tariff+" · "+a.Login;
         var identity=new DockPanel();identity.Children.Add(Gap(avatar,0,0,12));identity.Children.Add(Stack(title,Gap(meta,0,2)));
-        var edit=Btn("",()=>Edit(a),false,muted,pencil,"Изменить аккаунт",true);
-        var add=Btn("",()=>Limit(a,null),false,muted,plus,"Добавить лимит чата",true);
+        var saved=outside?accounts.FirstOrDefault(x=>x.Id==active):a;
+        var edit=Btn("",()=>Edit(saved),false,muted,pencil,"Изменить аккаунт",true);
+        var add=Btn("",()=>Limit(saved,null),false,muted,plus,"Добавить лимит чата",true);
         foreach(var b in new[]{edit,add}){b.Margin=new Thickness(0);b.Padding=new Thickness(4);b.Height=30;}
-        var body=Stack(Row(identity,edit,add),Gap(Rule(),0,19));
+        var body=Stack(saved==null?(UIElement)identity:Row(identity,edit,add),Gap(Rule(),0,19));
+        if(outside)body.Children.Add(Gap(T("Открыт вне менеджера",13,gold,true),0,10));
         if(a.Desktop&&a.Login!="Вход выполнен"&&a.Login!="Не проверен")
             body.Children.Add(Gap(Paragraph(a.Login+(a.Login=="Ошибка связи"?" · Данные могут устареть":"")),0,10));
-        if(a.Limits.Count==0){
+        if(!outside&&a.Limits.Count==0){
             body.Children.Add(Gap(Paragraph(a.Desktop?"После входа нажмите «Проверить». Здесь появятся остатки Codex и время сброса.":"Войдите в ChatGPT для Windows, чтобы увидеть лимиты Codex."),0,20,0,18));
         }
         foreach(var q in a.Limits)body.Children.Add(Gap(LimitBlock(a,q),0,14));
+        if(outside&&saved!=null)
+            foreach(var q in saved.Limits.Where(x=>!x.Automatic))body.Children.Add(Gap(LimitBlock(saved,q),0,14));
         bool login=!a.Desktop||a.Login=="Нужен вход",zero=a.Remaining==-2;
         string caption=login?"Войти":zero?"Лимит исчерпан":current?"Текущий":"Переключить";
         var open=Btn(caption,()=>Open(a),login||(!zero&&!current),login?null:zero?red:current?gold:null,
             login?arrow:zero?clock:current?tick:swap,"Открыть профиль «"+a.Name+"»",!login&&(current||zero));
+        if(outside)open=Btn(a.Email==""?"Показать окно":"Текущий · Показать",FocusExternal,false,gold,tick,"Показать открытое окно Codex",true);
         open.Margin=new Thickness(0,20,0,0);open.Height=38;
         var dock=new DockPanel();DockPanel.SetDock(open,Dock.Bottom);dock.Children.Add(open);dock.Children.Add(body);
         var card=Wrap(dock,panel,14,new Thickness(20));card.BorderBrush=B(current?"#806B47":"#353635");card.BorderThickness=new Thickness(1);
@@ -301,7 +306,7 @@ public partial class Manager {
         var back=Btn("",Back,false,soft,backIcon,"Вернуться к предыдущему аккаунту",true);
         back.IsEnabled=Previous()!=null;back.Opacity=back.IsEnabled?1:0.35;
         var add=Btn("Добавить",()=>Edit(null),false,ink,plus);
-        if(accounts.Count==0){
+        if(accounts.Count==0&&external==null){
             rows.Children.Add(Row(T("Аккаунты",25,ink,true),status));
             var intro=Stack(T("Добавьте первый аккаунт",20,ink,true),
                 Gap(Paragraph("Войдите в ChatGPT для Windows. После входа здесь появятся тариф, остаток Codex и время сброса."),0,10,0,22));
@@ -311,13 +316,13 @@ public partial class Manager {
         }
         rows.Children.Add(Row(T("Аккаунты",25,ink,true),status,back,refresh,add));
         grid=new Grid{Margin=new Thickness(-6,14,-6,0)};columns=0;
-        foreach(var a in accounts)grid.Children.Add(Card(a));
+        foreach(var a in DisplayAccounts())grid.Children.Add(Card(a));
         rows.Children.Add(grid);Reflow();
     }
 
     string state;
     string State(){
-        return String.Join(",",accounts.SelectMany(a=>a.Limits.Select(q=>q.Expired.ToString())));
+        return String.Join(",",DisplayAccounts().SelectMany(a=>a.Limits.Select(q=>q.Expired.ToString())));
     }
     void RefreshTimes(){
 
@@ -325,6 +330,7 @@ public partial class Manager {
         foreach(var tick in ticks)tick();
     }
     void Draw(){
+        SyncExternal();
         ticks.Clear();rows.Children.Clear();state=State();
         shortcut.Text=hot?"Ctrl + Alt + G    Следующий аккаунт":"Сочетание Ctrl + Alt + G занято";
         Tabs();grid=null;

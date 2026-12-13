@@ -63,7 +63,7 @@ public partial class Manager {
                 while(menu.Count>0)menu[0].Dispose();
                 menu.Add("Открыть GPT Manager",null,(s,e)=>ShowManager());
                 menu.Add("Следующий профиль",null,(s,e)=>Switch());
-                foreach(var a in accounts)menu.Add((a.Id==active?"✓ ":"")+a.Name.Replace("&","&&"),null,(s,e)=>Open(a));
+                foreach(var a in DisplayAccounts())menu.Add((a==external||a.Id==active?"✓ ":"")+a.Name.Replace("&","&&"),null,(s,e)=>{if(a==external)FocusExternal();else if(accounts.Contains(a))Open(a);});
                 menu.Add("Завершить работу",null,(s,e)=>Close());
             };
             StateChanged+=delegate{if(WindowState==WindowState.Minimized&&File.Exists(trayFile))Hide();};

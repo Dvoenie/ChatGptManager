@@ -7,7 +7,7 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid VERSION' }
 $info = Join-Path ([IO.Path]::GetTempPath()) ("GptVersion-" + [guid]::NewGuid() + ".cs")
 try {
     "[assembly: System.Reflection.AssemblyVersion(`"$version.0`")]" | Set-Content -LiteralPath $info -Encoding ascii
-    & "$fx\csc.exe" /nologo /target:winexe /optimize+ "/win32icon:$icon" "/resource:$icon,GptManager.ico" /out:GptManager.exe /r:"$fx\WPF\WindowsBase.dll" /r:"$fx\WPF\PresentationCore.dll" /r:"$fx\WPF\PresentationFramework.dll" /r:System.Xaml.dll /r:System.Management.dll /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll Manager.cs Dashboard.cs Desktop.cs Options.cs Updates.cs /r:System.IO.Compression.dll $info /r:System.Net.Http.dll
+    & "$fx\csc.exe" /nologo /target:winexe /optimize+ "/win32icon:$icon" "/resource:$icon,GptManager.ico" /out:GptManager.exe /r:"$fx\WPF\WindowsBase.dll" /r:"$fx\WPF\PresentationCore.dll" /r:"$fx\WPF\PresentationFramework.dll" /r:System.Xaml.dll /r:System.Management.dll /r:System.Web.Extensions.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll Manager.cs Dashboard.cs Desktop.cs Detection.cs Options.cs Updates.cs /r:System.IO.Compression.dll $info /r:System.Net.Http.dll
     $result = $LASTEXITCODE
 } finally {
     Remove-Item -LiteralPath $info -ErrorAction SilentlyContinue

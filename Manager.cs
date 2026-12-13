@@ -54,7 +54,7 @@ public class Quota {
 public class Account {
  public string Id=Guid.NewGuid().ToString("N"),Name="",Plan="";
  public bool Desktop;
- [XmlIgnore] public string Login="Не проверен",DetectedPlan="",Masked="";
+ [XmlIgnore] public string Login="Не проверен",DetectedPlan="",Masked="",Email="";
  public string Tariff {get{return String.IsNullOrEmpty(DetectedPlan)?Plan:DetectedPlan;}}
  public int DesktopPid;
  public long ProcessTicks;
@@ -94,8 +94,6 @@ public partial class Manager:Window {
  public Manager(){
   Directory.CreateDirectory(root);
   if(File.Exists(file))using(var f=File.OpenRead(file))accounts=(List<Account>)xml.Deserialize(f);
-  var last=accounts.Where(a=>a.Desktop).OrderByDescending(a=>a.Opened).FirstOrDefault();
-  if(last!=null)active=last.Id;
   LoadPreferences();Layout();
   SourceInitialized+=delegate{
    var src=HwndSource.FromHwnd(new WindowInteropHelper(this).Handle);

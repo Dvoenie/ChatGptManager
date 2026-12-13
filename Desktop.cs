@@ -30,6 +30,13 @@ public partial class Manager {
         throw new Exception("Запустите ChatGPT для Windows с Codex или включите псевдоним chatgpt-desktop.exe в параметрах Windows.");
     }
     static ProcessStartInfo StartInfo(string exe,string dir,bool desktop,bool software=true){
+        if(dir==null&&!desktop){
+            return new ProcessStartInfo(exe,"app-server"){
+                WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,
+                RedirectStandardOutput=true,RedirectStandardError=true
+            };
+        }
         var home=Path.Combine(dir,"codex");
         var ui=Path.Combine(dir,"desktop");
         Directory.CreateDirectory(home);
@@ -86,23 +93,25 @@ public partial class Manager {
         uint owner;
         return h!=IntPtr.Zero&&pid>0&&GetWindowThreadProcessId(h,out owner)!=0&&owner==pid;
     }
+    static long WindowScore(IntPtr h,bool hidden,bool test){
+        bool visible=IsWindowVisible(h);
+        if((!visible&&!hidden)||GetWindow(h,4)!=IntPtr.Zero)return 0;
+        var name=new StringBuilder(128);
+        GetClassName(h,name,name.Capacity);
+        if(test?!name.ToString().StartsWith("HwndWrapper["):name.ToString()!="Chrome_WidgetWin_1")return 0;
+        Bounds rect;
+        if(!GetWindowRect(h,out rect))return 0;
+        long width=rect.right-rect.left,height=rect.bottom-rect.top;
+        if(!IsIconic(h)&&(width<320||height<200))return 0;
+        return (visible?1000000000L:0)+Math.Max(1L,width*height);
+    }
     static IntPtr FindWindowFor(int pid,bool hidden,bool test=false){
         IntPtr best=IntPtr.Zero;
         long score=0;
         if(pid<=0)return best;
         EnumWindows((h,unused)=>{
-            if(!OwnedBy(h,pid)||GetWindow(h,4)!=IntPtr.Zero)return true;
-            bool visible=IsWindowVisible(h);
-            if(!visible&&!hidden)return true;
-            var name=new StringBuilder(128);
-            GetClassName(h,name,name.Capacity);
-            if(test && !name.ToString().StartsWith("HwndWrapper["))return true;
-            if(!test && name.ToString()!="Chrome_WidgetWin_1")return true;
-            Bounds rect;
-            if(!GetWindowRect(h,out rect))return true;
-            long width=rect.right-rect.left,height=rect.bottom-rect.top;
-            if(!IsIconic(h)&&(width<320||height<200))return true;
-            long rank=(visible?1000000000L:0)+Math.Max(1L,width*height);
+            if(!OwnedBy(h,pid))return true;
+            long rank=WindowScore(h,hidden,test);
             if(rank>score){best=h;score=rank;}
             return true;
         },IntPtr.Zero);
@@ -206,7 +215,7 @@ public partial class Manager {
     TextBlock notice=T("Лимиты Codex обновляются раз в минуту",13,muted);
     async void Open(Account a,bool automatic=false){
         if(launching){notice.Text="Дождитесь открытия окна ChatGPT";return;}
-        launching=true;
+        launching=true;launchGeneration++;
         notice.Text="Открываем «"+a.Name+"»…";
         try{
             string dir=Profile(a);
@@ -244,6 +253,8 @@ public partial class Manager {
                 a.DesktopPid=pid;
                 a.ProcessTicks=running.StartTime.ToUniversalTime().Ticks;
             }
+            external=null;
+            observed=new DesktopWindow{Pid=pid,Started=a.ProcessTicks};
             a.Desktop=true;active=a.Id;a.Opened=DateTime.Now;
             Save();Draw();
             int left=await ClosePreviousWindows(a,pid);
@@ -281,6 +292,7 @@ public partial class Manager {
         return System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(value.Replace('_',' ').ToLowerInvariant());
     }
     static bool ApplyResult(Account a,Result result){
+        a.Email="";
         if(result==null){a.Login="Ошибка связи";return false;}
         if(result.account==null||result.account.type!="chatgpt"){
             a.Login=result.account==null?"Нужен вход":"Другой тип входа";
@@ -288,7 +300,8 @@ public partial class Manager {
             a.Limits.RemoveAll(q=>q.Automatic);
             return false;
         }
-        a.Masked=Mask(result.account.email);
+        a.Email=(result.account.email??"").Trim();
+        a.Masked=Mask(a.Email);
         a.DetectedPlan=PlanName(result.account.planType);
         var limits=ParseSnapshot(result.rateLimits);
         a.Login=limits.Count==0?"Вход есть, лимиты недоступны":"Вход выполнен";
@@ -329,8 +342,12 @@ public partial class Manager {
         var identity=await Reply(p,3).ConfigureAwait(false);
         if(identity==null||identity.account==null||identity.account.type!="chatgpt")return identity;
         p.StandardInput.WriteLine(@"{""method"":""account/rateLimits/read"",""id"":2}");
-        var result=await Reply(p,2).ConfigureAwait(false);
-        identity.rateLimits=result==null?null:result.rateLimits;
+        // An offline quota request should not discard an already verified identity.
+        var limits=Reply(p,2);
+        if(await Task.WhenAny(limits,Task.Delay(9000)).ConfigureAwait(false)==limits){
+            var result=await limits.ConfigureAwait(false);
+            identity.rateLimits=result==null?null:result.rateLimits;
+        }
         return identity;
     }
     static async Task<Result> ReadLimits(string dir){
@@ -348,28 +365,31 @@ public partial class Manager {
     string toggleFile=Path.Combine(root,"manual-only");
     bool Auto {get{return !File.Exists(toggleFile);}}
     Account Candidate(HashSet<string> fresh){
+        if(external!=null)return null;
         var current=accounts.FirstOrDefault(a=>a.Id==active);
         if(current==null||!fresh.Contains(active)||!current.Limits.Any(q=>q.Automatic&&q.Value==0))return null;
         return accounts.Where(a=>a.Id!=active&&fresh.Contains(a.Id)&&a.Remaining>0)
             .OrderBy(a=>Rank(a)).ThenByDescending(a=>a.Remaining).FirstOrDefault();
     }
     async void Poll(){
+        FollowWindow(true);
         if(polling||editing||launching)return;
         var profiles=accounts.Where(a=>a.Desktop).ToArray();
-        if(profiles.Length==0){notice.Text=accounts.Count==0?"Добавьте аккаунт":"Войдите в ChatGPT";return;}
+        if(profiles.Length==0)return;
         polling=true;
         try{
+            int generation=launchGeneration;
             var initialActive=active;
             var fresh=new HashSet<string>();
             notice.Text="Проверяем лимиты Codex…";
             foreach(var a in profiles){
-                if(launching||initialActive!=active)return;
+                if(launching||generation!=launchGeneration)return;
                 if((DateTime.Now-a.Opened).TotalSeconds<9)continue;
                 Result result=null;
                 try{result=await Task.Run(()=>ReadLimits(Profile(a)));}
                 catch(TimeoutException){Record("Проверка",a,"Время ожидания истекло");}
                 catch(Exception ex){Record("Проверка",a,ex.GetType().Name);}
-                if(launching||initialActive!=active)return;
+                if(launching||generation!=launchGeneration)return;
                 if(editing||!accounts.Contains(a))continue;
                 if(ApplyResult(a,result)){fresh.Add(a.Id);UpdateAlerts(a);}
             }
@@ -377,7 +397,7 @@ public partial class Manager {
             if(launching)return;
             notice.Text=fresh.Count==profiles.Length?"Codex обновлён в "+DateTime.Now.ToString("HH:mm"):
                 "Codex обновлён для "+fresh.Count+" из "+profiles.Length+". Проверьте вход и подключение.";
-            if(Auto&&!launching&&!editing&&initialActive==active){
+            if(Auto&&!scanning&&!launching&&!editing&&initialActive==active){
                 var next=Candidate(fresh);
                 if(next!=null)Open(next,true);
             }
@@ -386,27 +406,6 @@ public partial class Manager {
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
     [System.Runtime.InteropServices.DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr handle,out uint pid);
-    void FollowWindow(){
-        if(launching||editing)return;
-        uint pid;
-        GetWindowThreadProcessId(GetForegroundWindow(),out pid);
-        var a=accounts.FirstOrDefault(x=>x.Desktop&&x.DesktopPid==pid&&pid!=0);
-        if(a==null||a.Id==active)return;
-        try{
-            using(var p=Process.GetProcessById(a.DesktopPid)){
-                if(p.StartTime.ToUniversalTime().Ticks!=a.ProcessTicks)return;
-            }
-        }catch{return;}
-        active=a.Id;a.Opened=DateTime.Now;Draw();
-        try{Save();}catch(IOException){notice.Text="Не удалось сохранить историю";}
-    }
-    void StartMonitor(){
-        var focus=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
-        focus.Tick+=delegate{FollowWindow();};focus.Start();
-        monitor.Interval=TimeSpan.FromSeconds(Interval);
-        monitor.Tick+=delegate{Poll();};monitor.Start();
-        Poll();
-    }
     static void TestWindows(){
         var w=new Window{Width=460,Height=280,Title="GPT Manager · Проверка окон"};
         int pid=Process.GetCurrentProcess().Id;
@@ -416,14 +415,17 @@ public partial class Manager {
                 await Task.Delay(150);
                 IntPtr handle=new System.Windows.Interop.WindowInteropHelper(w).Handle;
                 Check(FindWindowFor(pid,false,true)==handle);
+                Check(DetectWindow(null,pid)!=null);
                 Check(FindWindowFor(0,true)==IntPtr.Zero);
                 w.WindowState=WindowState.Minimized;
                 await Task.Delay(150);
                 Check(IsIconic(handle));
+                Check(DetectWindow(null,pid)!=null);
                 await Reveal(pid,false,true);
                 Check(IsWindowVisible(handle)&&!IsIconic(handle));
                 w.Hide();
                 Check(FindWindowFor(pid,false,true)==IntPtr.Zero);
+                Check(DetectWindow(null,pid)==null);
                 Check(FindWindowFor(pid,true,true)==handle);
                 await Reveal(pid,true,true);
                 Check(IsWindowVisible(handle));
@@ -472,7 +474,8 @@ public partial class Manager {
         a.Opened=DateTime.Now;
         Save();
         var restored=new Manager();
-        Check(restored.active==a.Id&&restored.Previous().Id==b.Id);
+        Check(restored.active==""&&restored.Previous().Id==a.Id);
+        restored.TestDetection();
         Check(ApplyResult(b,new Result{account=new Identity{type="chatgpt",planType="plus"},rateLimits=snapshot}));
         Check(b.Tariff=="Plus"&&b.Login=="Вход выполнен");
         Check(!ApplyResult(b,null)&&b.Limits.Count==2);
