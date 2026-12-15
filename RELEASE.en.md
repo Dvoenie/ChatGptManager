@@ -1,4 +1,9 @@
-﻿## What's new in version 3.5.0
+﻿## What's new in version 3.5.1
+
+- The manager verifies the running ChatGPT profile directory before activation and after launch. A saved process ID alone no longer selects a window.
+- Profiles with matching emails and plans show a warning. Automatic switching skips duplicates of the current sign-in. Direct selection remains available.
+
+## What's new in version 3.5.0
 
 - Capture progress, current state, next steps and checks. Existing free-form notes are preserved.
 - Compare revisions and restore one in the editor. Closing saves the draft. Cancel discards edits.

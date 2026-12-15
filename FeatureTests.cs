@@ -33,7 +33,7 @@ public partial class Manager {
             var app=new Manager();
             for(int i=1;i<=30;i++){
                 var a=new Account{Name="demo-"+i,Group=i<=5?"team":"other",Priority=i==3?8:0,Desktop=true,
-                    Login="Вход выполнен",DesktopPid=81234,ProcessTicks=12345678,Masked="private@invalid",Email="private@invalid"};
+                    Login="Вход выполнен",DesktopPid=81234,ProcessTicks=12345678,Masked="private@invalid",Email=i+"private@invalid"};
                 a.Limits.Add(new Quota{Label="Codex · 5 ч",Automatic=true,Left=i==1?0:50,Updated=DateTime.Now});
                 app.accounts.Add(a);
             }

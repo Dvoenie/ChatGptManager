@@ -15,9 +15,6 @@ public partial class Manager {
         public bool Same(DesktopWindow other){
             return other!=null&&Pid==other.Pid&&Started==other.Started;
         }
-        public bool Matches(Account a){
-            return a.Desktop&&a.DesktopPid==Pid&&a.ProcessTicks==Started;
-        }
     }
     DesktopWindow observed;
     Account external;
@@ -53,7 +50,12 @@ public partial class Manager {
             return IsIconic(h);
         },IntPtr.Zero);
         if(testPid!=0||selected==null)return selected;
-        if(selected.Same(previous))return previous;
+        if(selected.Same(previous)&&!String.IsNullOrWhiteSpace(previous.Command))return previous;
+        ReadWindowCommand(selected);
+        if(selected.Same(previous)&&selected.Command==previous.Command)return previous;
+        return selected;
+    }
+    static void ReadWindowCommand(DesktopWindow selected){
         try{
             using(var query=new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId="+selected.Pid))
             {
@@ -63,11 +65,16 @@ public partial class Manager {
                 }
             }
         }catch(ManagementException){}catch(UnauthorizedAccessException){}catch(System.Runtime.InteropServices.COMException){}
-        return selected;
     }
     Account ManagedWindow(DesktopWindow window){
-        return accounts.FirstOrDefault(window.Matches) ??
-            accounts.FirstOrDefault(a=>a.Desktop&&MatchesProfile(window.Command,Profile(a)));
+        return accounts.FirstOrDefault(a=>a.Desktop&&MatchesProfile(window.Command,Profile(a)));
+    }
+    static bool SameLogin(Account a,Account b){
+        return b!=null&&a.Id!=b.Id&&!String.IsNullOrWhiteSpace(a.Email)&&
+            String.Equals(b.Email,a.Email,StringComparison.OrdinalIgnoreCase)&&b.DetectedPlan==a.DetectedPlan;
+    }
+    bool SharedLogin(Account a){
+        return a!=external&&accounts.Any(x=>SameLogin(a,x));
     }
     Account ExternalMatch(){
         if(external==null||String.IsNullOrWhiteSpace(external.Email))return null;
@@ -95,7 +102,7 @@ public partial class Manager {
         if(external==null||refreshingExternal||launching||editing)return;
         var window=observed;
         var card=external;
-        if(window.Command!=null&&window.Command.IndexOf("--user-data-dir",StringComparison.OrdinalIgnoreCase)>=0){
+        if(String.IsNullOrWhiteSpace(window.Command)||window.Command.IndexOf("--user-data-dir",StringComparison.OrdinalIgnoreCase)>=0){
             lastExternalRead=DateTime.UtcNow;
             card.Login="Нестандартный профиль · аккаунт не определён";
             Draw();return;
@@ -240,10 +247,12 @@ public partial class Manager {
     void TestDetection(){
         var a=accounts[0];var b=accounts[1];
         a.DesktopPid=42;a.ProcessTicks=123;
-        SelectWindow(new DesktopWindow{Pid=42,Started=123});
+        SelectWindow(new DesktopWindow{Pid=42,Started=123,Command="ChatGPT.exe --user-data-dir=\""+Profile(a)+"\\desktop\""});
         Check(active==a.Id&&external==null);
-        SelectWindow(new DesktopWindow{Pid=43,Started=124,Command="ChatGPT.exe --user-data-dir=\""+Profile(b)+"\\desktop\""});
+        SelectWindow(new DesktopWindow{Pid=42,Started=123,Command="ChatGPT.exe --user-data-dir=\""+Profile(b)+"\\desktop\""});
         Check(active==b.Id&&external==null);
+        SelectWindow(new DesktopWindow{Pid=42,Started=123,Command="ChatGPT.exe"});
+        Check(external!=null&&active!=a.Id);
         SelectWindow(new DesktopWindow{Pid=42,Started=456});
         Check(external!=null&&active==external.Id&&DisplayAccounts().Count()==3);
         var first=new Result{account=new Identity{type="chatgpt",email="alex@example.org",planType="plus"}};
@@ -253,7 +262,7 @@ public partial class Manager {
         Draw();
         ApplyResult(external,first);SyncExternal();
         Check(active==a.Id&&a.ProcessTicks==123&&Candidate(new HashSet<string>{a.Id,b.Id})==null);
-        ApplyResult(b,first);SyncExternal();Check(active==external.Id);
+        ApplyResult(b,first);SyncExternal();Check(active==external.Id&&SharedLogin(b));
         b.DetectedPlan="Business";SyncExternal();Check(active==a.Id);
         ApplyResult(external,null);SyncExternal();Check(active==external.Id);
         Save();Check(!System.IO.File.ReadAllText(file).Contains("@example.org")&&new Manager().accounts.Count==2);

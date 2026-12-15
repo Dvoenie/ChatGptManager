@@ -17,16 +17,23 @@ public partial class Manager {
     static string Profile(Account a){
         return Path.Combine(local,"GptManager","Desktop",Guid.ParseExact(a.Id,"N").ToString("N"));
     }
-    static string DesktopExe(bool useAlias=true){
+    static bool DesktopBinary(string exe){
+        return exe.IndexOf(@"\WindowsApps\OpenAI.Codex_",StringComparison.OrdinalIgnoreCase)>=0&&
+            (exe.EndsWith(@"\app\ChatGPT.exe",StringComparison.OrdinalIgnoreCase)||
+             exe.EndsWith(@"\app\Codex.exe",StringComparison.OrdinalIgnoreCase));
+    }
+    static string DesktopExe(){
         var alias=Path.Combine(local,"Microsoft","WindowsApps","chatgpt-desktop.exe");
-        if(useAlias&&File.Exists(alias))return alias;
-        foreach(var p in Process.GetProcessesByName("ChatGPT")){
+        // Prefer the actual app binary. The Windows alias can activate an existing default window.
+        foreach(var name in new[]{"ChatGPT","Codex"})
+        foreach(var p in Process.GetProcessesByName(name)){
             try{
                 var exe=p.MainModule.FileName;
-                if(exe.IndexOf(@"\WindowsApps\OpenAI.Codex_",StringComparison.OrdinalIgnoreCase)>=0)return exe;
+                if(DesktopBinary(exe))return exe;
             }catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}
             finally{p.Dispose();}
         }
+        if(File.Exists(alias))return alias;
         throw new Exception(Lang.Get("Запустите ChatGPT для Windows с Codex или включите псевдоним chatgpt-desktop.exe в параметрах Windows."));
     }
     static ProcessStartInfo StartInfo(string exe,string dir,bool desktop,bool software=true){
@@ -52,43 +59,37 @@ public partial class Manager {
         si.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"]=ui;
         return si;
     }
-    static int Instance(string dir,Account a){
-        if(a.DesktopPid>0){
-            try{
-                using(var p=Process.GetProcessById(a.DesktopPid)){
-                    if(p.ProcessName=="ChatGPT"&&p.StartTime.ToUniversalTime().Ticks==a.ProcessTicks&&FindWindowFor(p.Id,false)!=IntPtr.Zero)return p.Id;
-                }
-            }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
-        }
+    static int Instance(string dir){
+        // A persisted PID can point to another card. Always resolve the actual profile argument.
         try{
-            using(var query=new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='ChatGPT.exe'")){
+            using(var query=new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='ChatGPT.exe' OR Name='Codex.exe'")){
                 query.Options.Timeout=TimeSpan.FromSeconds(2);
-                int background=0;
                 using(var result=query.Get()){
                     foreach(ManagementObject obj in result){
                         var cmd=obj["CommandLine"] as string;
                         if(!MatchesProfile(cmd,dir))continue;
                         int pid=Convert.ToInt32(obj["ProcessId"]);
-                        if(FindWindowFor(pid,false)!=IntPtr.Zero)return pid;
-                        background=pid;
+                        if(FindWindowFor(pid,false)!=IntPtr.Zero&&Inspect(pid)!=null)return pid;
                     }
                 }
-                return background;
+                return 0;
             }
-        }catch(ManagementException e){if(e.ErrorCode==ManagementStatus.Timedout)return -1;}catch(UnauthorizedAccessException){}catch(System.Runtime.InteropServices.COMException){}
-        return 0;
+        }catch(ManagementException e){return e.ErrorCode==ManagementStatus.Timedout?-1:-2;}
+        catch(UnauthorizedAccessException){return -2;}
+        catch(System.Runtime.InteropServices.COMException){return -2;}
     }
     ProcessStartInfo ProjectStart(string exe,string dir,string link){
         var info=StartInfo(exe,dir,true,Software);
         if(link!=null)info.Arguments+=" \""+link+"\"";
         return info;
     }
-    Process Launch(string dir,string link){
+    Process Launch(string dir){
         var exe=DesktopExe();
-        try{return Process.Start(ProjectStart(exe,dir,link));}
+        try{return Process.Start(ProjectStart(exe,dir,null));}
         catch(System.ComponentModel.Win32Exception){
-            if(!exe.EndsWith("chatgpt-desktop.exe",StringComparison.OrdinalIgnoreCase))throw;
-            return Process.Start(ProjectStart(DesktopExe(false),dir,link));
+            var alias=Path.Combine(local,"Microsoft","WindowsApps","chatgpt-desktop.exe");
+            if(String.Equals(exe,alias,StringComparison.OrdinalIgnoreCase)||!File.Exists(alias))throw;
+            return Process.Start(ProjectStart(alias,dir,null));
         }
     }
     delegate bool Visitor(IntPtr h,IntPtr data);
@@ -160,25 +161,22 @@ public partial class Manager {
         return OwnedBy(h,pid)&&SendMessageTimeout(h,0,IntPtr.Zero,IntPtr.Zero,0x22,700,out result)!=IntPtr.Zero;
     }
     static bool MatchesProfile(string command,string dir){
-        if(String.IsNullOrEmpty(command)||command.Contains("--type="))return false;
+        if(String.IsNullOrWhiteSpace(command)||command.IndexOf("--type=",StringComparison.OrdinalIgnoreCase)>=0)return false;
+        var flags=System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant;
+        if(System.Text.RegularExpressions.Regex.Matches(command,@"(?:^|\s)""?--user-data-dir(?:=|\s)",flags).Count!=1)return false;
         string path=Path.Combine(dir,"desktop");
         return System.Text.RegularExpressions.Regex.IsMatch(command,
-            @"(?:^|\s)""?--user-data-dir=""?"+System.Text.RegularExpressions.Regex.Escape(path)+@"""?(?:\s|$)",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            @"(?:^|\s)""?--user-data-dir(?:=|\s+)""?"+System.Text.RegularExpressions.Regex.Escape(path)+@"\\?""?(?:\s|$)",flags);
+    }
+    static bool ConfirmProfile(int pid,long started,string dir){
+        var window=Inspect(pid);
+        if(window==null||window.Started!=started)return false;
+        ReadWindowCommand(window);
+        return MatchesProfile(window.Command,dir)&&window.Same(Inspect(pid))&&HasWindow(pid);
     }
     static bool Verified(Account a,int target){
-        if(a.DesktopPid<=0||target<=0||a.DesktopPid==target||a.ProcessTicks<=0)return false;
-        using(var p=Process.GetProcessById(a.DesktopPid)){
-            if(p.ProcessName!="ChatGPT"||p.StartTime.ToUniversalTime().Ticks!=a.ProcessTicks)return false;
-            using(var query=new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId="+a.DesktopPid)){
-                query.Options.Timeout=TimeSpan.FromSeconds(2);
-                using(var result=query.Get()){
-                    foreach(ManagementObject obj in result)
-                        if(MatchesProfile(obj["CommandLine"] as string,Profile(a))&&!p.HasExited)return true;
-                }
-            }
-        }
-        return false;
+        return a.DesktopPid>0&&target>0&&a.DesktopPid!=target&&a.ProcessTicks>0&&
+            ConfirmProfile(a.DesktopPid,a.ProcessTicks,Profile(a));
     }
     static List<IntPtr> ProfileWindows(int pid){
         var handles=new List<IntPtr>();
@@ -239,37 +237,33 @@ public partial class Manager {
             string link=project==null||missing?null:ProjectLink(project);
             if(missing&&continueProject){failure=SwitchIssue.Folder;throw new IOException();}
             string dir=Profile(a);
-            int pid=await LookupProfile(dir,a);
-            if(pid<0){failure=SwitchIssue.Lookup;throw new TimeoutException();}
+            int pid=await LookupProfile(dir);
+            if(pid<0){failure=pid==-1?SwitchIssue.Lookup:SwitchIssue.WrongProfile;throw new IOException();}
             if(ChangedFocus(origin,pid)){failure=SwitchIssue.Focus;throw new OperationCanceledException();}
             if(!accounts.Contains(a)||editing)return;
             bool existing=HasWindow(pid);
             if(!existing){
                 notice.Text=Lang.Get("Открываем «")+CardName(a)+"»…";
-                using(var proc=Launch(dir,link)){
-                    linkSent=link!=null;sentProject=project;
-                    for(int i=0;i<40;i++){
-                        await Task.Delay(250);
-                        if(pid<=0&&!proc.HasExited&&proc.ProcessName=="ChatGPT"&&
-                            Directory.EnumerateFileSystemEntries(Path.Combine(dir,"desktop")).Any())pid=proc.Id;
-                        if((i%6==0&&!HasWindow(pid))||ChangedFocus(origin,pid)){
-                            int found=await LookupProfile(dir,a);
-                            if(found<0){failure=SwitchIssue.Lookup;throw new TimeoutException();}
-                            if(found>0)pid=found;
+                // A launcher can return a relay PID. Do not send project data until the target is verified.
+                using(var launcher=Launch(dir)){
+                    for(int i=0;i<24&&timer.ElapsedMilliseconds<12000;i++){
+                        await Task.Delay(450);
+                        pid=await LookupProfile(dir);
+                        if(pid<0){failure=pid==-1?SwitchIssue.Lookup:SwitchIssue.WrongProfile;throw new IOException();}
+                        if(HasWindow(pid))break;
+                        if(ChangedFocus(origin,pid)&&i>=2){
+                            failure=SwitchIssue.WrongProfile;throw new OperationCanceledException();
                         }
-                        if(ChangedFocus(origin,pid)){failure=SwitchIssue.Focus;throw new OperationCanceledException();}
-                        if(FindWindowFor(pid,false)!=IntPtr.Zero)break;
-                        if(timer.ElapsedMilliseconds>12000)break;
                     }
                 }
             }
             failure=SwitchIssue.Missing;
             var handle=FindWindowFor(pid,false);
             if(handle==IntPtr.Zero)throw new IOException();
-            using(var process=Process.GetProcessById(pid)){
-                // Keep a verified launch hint for retry, even if Windows denies foreground activation.
-                a.DesktopPid=pid;a.ProcessTicks=process.StartTime.ToUniversalTime().Ticks;
-            }
+            failure=SwitchIssue.WrongProfile;
+            var bound=Inspect(pid);
+            if(bound==null||!await Task.Run(()=>ConfirmProfile(pid,bound.Started,dir)))throw new IOException();
+            if(ChangedFocus(origin,pid)){failure=SwitchIssue.Focus;throw new OperationCanceledException();}
             failure=SwitchIssue.Focus;
             if(!await Reveal(pid,false)){
                 if(OwnedBy(handle,pid))FlashWindow(handle,true);
@@ -280,31 +274,40 @@ public partial class Manager {
             failure=await WaitForReady(pid);
             if(failure!=SwitchIssue.None)throw new OperationCanceledException();
             if(existing&&repeat){linkSent=true;sentProject=project;}
-            if(existing&&link!=null&&!repeat){
+            if(link!=null&&(!existing||!repeat)){
                 failure=SwitchIssue.Project;
-                using(var relay=Launch(dir,link)){
-                    await Task.Delay(350);
-                    if(relay.HasExited&&relay.ExitCode!=0)throw new IOException();
-                    linkSent=true;sentProject=project;
+                // Never fall back to the Windows alias when passing a project draft.
+                using(var target=Process.GetProcessById(pid)){
+                    var exe=target.MainModule.FileName;
+                    if(!DesktopBinary(exe)||target.StartTime.ToUniversalTime().Ticks!=bound.Started||target.HasExited)
+                        throw new IOException();
+                    using(var relay=Process.Start(ProjectStart(exe,dir,link))){
+                        await Task.Delay(350);
+                        if(relay.HasExited&&relay.ExitCode!=0)throw new IOException();
+                        linkSent=true;sentProject=project;
+                    }
                 }
                 failure=await WaitForReady(pid);
                 if(failure!=SwitchIssue.None)throw new OperationCanceledException();
             }
             if(!accounts.Contains(a))return;
-            failure=SwitchIssue.Missing;
-            using(var running=Process.GetProcessById(pid)){
-                if(running.StartTime.ToUniversalTime().Ticks!=a.ProcessTicks)throw new IOException();
-                failure=SwitchIssue.Focus;
-                if(!Focused(pid))throw new OperationCanceledException();
+            failure=SwitchIssue.WrongProfile;
+            if(!await Task.Run(()=>ConfirmProfile(pid,bound.Started,dir)))throw new IOException();
+            failure=SwitchIssue.Focus;
+            if(!Focused(pid))throw new OperationCanceledException();
+            foreach(var other in accounts.Where(x=>x!=a&&x.DesktopPid==pid)){
+                other.DesktopPid=0;other.ProcessTicks=0;
             }
+            a.DesktopPid=pid;a.ProcessTicks=bound.Started;
             external=null;
-            observed=new DesktopWindow{Pid=pid,Started=a.ProcessTicks};
+            observed=bound;
             a.MissedChecks=0;
             a.Desktop=true;active=a.Id;a.Opened=DateTime.Now;
             failure=SwitchIssue.Save;
             Save();Draw();
-            int left=continueProject||missing?0:await ClosePreviousWindows(a,pid,automatic);
+            int left=continueProject||missing||SharedLogin(a)?0:await ClosePreviousWindows(a,pid,automatic);
             Record(automatic?Lang.Get("Автопереход"):Lang.Get("Открытие"),a,left==0?Lang.Get("Готово"):Lang.Get("Остались окна"));
+            if(SharedLogin(a)){notice.Text=Lang.Get("Одинаковый вход в нескольких профилях");return;}
             if(left>0){notice.Text=Lang.Get("Профиль открыт. Не удалось закрыть других окон: ")+left;return;}
             if(missing){notice.Text=Lang.Get("Профиль открыт, папка недоступна. Другие окна сохранены.");return;}
             notice.Text=link==null?Lang.Get("Открыт профиль «")+CardName(a)+"»":Lang.Get("Проверьте папку в Codex · ")+(Private?Lang.Get("Проекты"):ProjectName(project));
@@ -515,17 +518,22 @@ public partial class Manager {
         if(error!=null)throw error;
     }
     async Task TestDesktop(){
+        Check(DesktopBinary(@"C:\WindowsApps\OpenAI.Codex_test\app\ChatGPT.exe"));
+        Check(!DesktopBinary(@"C:\WindowsApps\OpenAI.Codex_test\app\resources\codex.exe"));
         Check(Mask("user@example.org")=="u***@example.org");
         Check(MatchesProfile("ChatGPT.exe --user-data-dir=\"C:\\User data\\desktop\" --disable-gpu",@"C:\User data"));
         Check(!MatchesProfile("ChatGPT.exe --user-data-dir=C:\\other\\desktop",@"C:\User data"));
         Check(!MatchesProfile("ChatGPT.exe --user-data-dir=C:\\dir\\desktop2",@"C:\dir"));
         Check(!MatchesProfile("ChatGPT.exe --type=renderer --user-data-dir=C:\\dir\\desktop",@"C:\dir"));
         Check(!Verified(new Account{DesktopPid=1,ProcessTicks=1},1));
+        Check(!MatchesProfile("ChatGPT.exe --user-data-dir=C:\\dir\\desktop --user-data-dir=C:\\other\\desktop",@"C:\dir"));
+        Check(MatchesProfile("ChatGPT.exe --user-data-dir \"C:\\My dir\\desktop\"",@"C:\My dir"));
         TestSwitching();TestSwitchingFailures();
         var d=Path.Combine(root,"probe");
         var info=StartInfo("chatgpt-desktop.exe",d,true);
         Check(info.Arguments.Contains("--disable-gpu")&&!StartInfo("ChatGPT.exe",d,true,false).Arguments.Contains("--disable-gpu"));
         Check(info.EnvironmentVariables["CODEX_HOME"]==Path.Combine(d,"codex"));
+        Check(info.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"]==Path.Combine(d,"desktop"));
         Check(info.Arguments.Contains(Path.Combine(d,"desktop")));
         var snapshot=new JavaScriptSerializer().Deserialize<Snapshot>(@"{""primary"":{""usedPercent"":100,""windowDurationMins"":300,""resetsAt"":2100000000},""secondary"":{""usedPercent"":21,""windowDurationMins"":10080}}");
         var a=accounts[0];var b=accounts[1];active=a.Id;
@@ -534,6 +542,9 @@ public partial class Manager {
         snapshot.primary.usedPercent=99.5;b.Limits=ParseSnapshot(snapshot);
         var both=new HashSet<string>{a.Id,b.Id};
         Check(b.Limits[0].Value==1&&Candidate(both)==b&&Candidate(new HashSet<string>{a.Id})==null);
+        a.Email=b.Email="duplicate@example.org";a.DetectedPlan=b.DetectedPlan="Plus";
+        Check(Candidate(both)==null&&SharedLogin(b));
+        a.Email=b.Email="";a.DetectedPlan=b.DetectedPlan="";
         b.Limits[0].Left=0;Check(Candidate(both)==null);
         a.Desktop=b.Desktop=true;b.Opened=DateTime.Now.AddMinutes(-1);
         Check(Previous()==b);

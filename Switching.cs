@@ -5,7 +5,7 @@ using System.Windows;
 using System.Windows.Controls;
 
 public partial class Manager {
-    enum SwitchIssue { None, Start, Lookup, Missing, Focus, Timeout, Project, Folder, Save }
+    enum SwitchIssue { None, Start, Lookup, Missing, Focus, Timeout, Project, Folder, Save, WrongProfile }
     Account failedProfile;
     SwitchIssue switchIssue;
     bool retryProject;
@@ -16,6 +16,7 @@ public partial class Manager {
     string diagnostic;
     static string Reason(SwitchIssue issue){
         switch(issue){
+            case SwitchIssue.WrongProfile:return Lang.Get("Не удалось подтвердить профиль окна. Проверьте, что ChatGPT и менеджер запущены с одинаковыми правами.");
             case SwitchIssue.Lookup:return Lang.Get("Поиск окна занял слишком много времени. Повторите проверку.");
             case SwitchIssue.Missing:return Lang.Get("Окно не найдено. Проверьте, запущен ли ChatGPT в трее.");
             case SwitchIssue.Focus:return Lang.Get("Фокус изменился. Выберите окно ChatGPT или повторите переход.");
@@ -86,8 +87,8 @@ public partial class Manager {
         }
         return SwitchIssue.Timeout;
     }
-    static async Task<int> LookupProfile(string dir,Account a){
-        var lookup=Task.Run(()=>Instance(dir,a));
+    static async Task<int> LookupProfile(string dir){
+        var lookup=Task.Run(()=>Instance(dir));
         if(await Task.WhenAny(lookup,Task.Delay(3000))!=lookup)return -1;
         return await lookup;
     }

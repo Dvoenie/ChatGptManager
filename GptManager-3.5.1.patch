@@ -1,0 +1,485 @@
+diff --git a/Appearance.cs b/Appearance.cs
+index 7c2f125..dc52f89 100644
+--- a/Appearance.cs
++++ b/Appearance.cs
+@@ -57,6 +57,7 @@ public partial class Manager {
+     }
+     static string Balance(Quota q){return q.Value<0?"—":q.Value+"%";}
+     string ShortStatus(Account a){
++        if(SharedLogin(a))return Lang.Get("Одинаковый вход в нескольких профилях");
+         if(a.Unresponsive)return Lang.Get("Окно не отвечает");
+         if(a==external)return Lang.Get("Вне менеджера");
+         if(a.Login=="Ошибка связи")return Lang.Get("Данные могут устареть");
+diff --git a/Dashboard.cs b/Dashboard.cs
+index cff2aa7..4c8682b 100644
+--- a/Dashboard.cs
++++ b/Dashboard.cs
+@@ -287,6 +287,7 @@ public partial class Manager {
+         if(a.Unresponsive)body.Children.Add(Gap(T(Lang.Get("Окно не отвечает"),13,red,true),0,10));
+         if(!outside&&(a.KeepOpen||a.SkipAuto))
+             body.Children.Add(Gap(T(a.KeepOpen?(a.SkipAuto?Lang.Get("Защищён · Только вручную"):Lang.Get("Защищён от закрытия")):Lang.Get("Только вручную"),13,gold,true),0,10));
++        if(SharedLogin(a))body.Children.Add(Gap(Hint(Lang.Get("Совпадают почта и тариф. Проверьте вход в ChatGPT.")),0,10));
+         if(a.Desktop&&a.Login!="Вход выполнен"&&a.Login!="Не проверен")
+             body.Children.Add(Gap(Paragraph(Lang.Get(a.Login)+(a.Login=="Ошибка связи"?Lang.Get(" · Данные могут устареть"):"")),0,10));
+         if(!outside&&a.Limits.Count==0){
+diff --git a/Desktop.cs b/Desktop.cs
+index 97aa645..9dafafc 100644
+--- a/Desktop.cs
++++ b/Desktop.cs
+@@ -17,16 +17,18 @@ public partial class Manager {
+     static string Profile(Account a){
+         return Path.Combine(local,"GptManager","Desktop",Guid.ParseExact(a.Id,"N").ToString("N"));
+     }
+-    static string DesktopExe(bool useAlias=true){
++    static string DesktopExe(){
+         var alias=Path.Combine(local,"Microsoft","WindowsApps","chatgpt-desktop.exe");
+-        if(useAlias&&File.Exists(alias))return alias;
+-        foreach(var p in Process.GetProcessesByName("ChatGPT")){
++        // Prefer the actual app binary. The Windows alias can activate an existing default window.
++        foreach(var name in new[]{"ChatGPT","Codex"})
++        foreach(var p in Process.GetProcessesByName(name)){
+             try{
+                 var exe=p.MainModule.FileName;
+                 if(exe.IndexOf(@"\WindowsApps\OpenAI.Codex_",StringComparison.OrdinalIgnoreCase)>=0)return exe;
+             }catch(System.ComponentModel.Win32Exception){}catch(InvalidOperationException){}
+             finally{p.Dispose();}
+         }
++        if(File.Exists(alias))return alias;
+         throw new Exception(Lang.Get("Запустите ChatGPT для Windows с Codex или включите псевдоним chatgpt-desktop.exe в параметрах Windows."));
+     }
+     static ProcessStartInfo StartInfo(string exe,string dir,bool desktop,bool software=true){
+@@ -52,31 +54,24 @@ public partial class Manager {
+         si.EnvironmentVariables["CODEX_ELECTRON_USER_DATA_PATH"]=ui;
+         return si;
+     }
+-    static int Instance(string dir,Account a){
+-        if(a.DesktopPid>0){
+-            try{
+-                using(var p=Process.GetProcessById(a.DesktopPid)){
+-                    if(p.ProcessName=="ChatGPT"&&p.StartTime.ToUniversalTime().Ticks==a.ProcessTicks&&FindWindowFor(p.Id,false)!=IntPtr.Zero)return p.Id;
+-                }
+-            }catch(ArgumentException){}catch(InvalidOperationException){}catch(System.ComponentModel.Win32Exception){}
+-        }
++    static int Instance(string dir){
++        // A persisted PID can point to another card. Always resolve the actual profile argument.
+         try{
+-            using(var query=new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='ChatGPT.exe'")){
++            using(var query=new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='ChatGPT.exe' OR Name='Codex.exe'")){
+                 query.Options.Timeout=TimeSpan.FromSeconds(2);
+-                int background=0;
+                 using(var result=query.Get()){
+                     foreach(ManagementObject obj in result){
+                         var cmd=obj["CommandLine"] as string;
+                         if(!MatchesProfile(cmd,dir))continue;
+                         int pid=Convert.ToInt32(obj["ProcessId"]);
+-                        if(FindWindowFor(pid,false)!=IntPtr.Zero)return pid;
+-                        background=pid;
++                        if(FindWindowFor(pid,false)!=IntPtr.Zero&&Inspect(pid)!=null)return pid;
+                     }
+                 }
+-                return background;
++                return 0;
+             }
+-        }catch(ManagementException e){if(e.ErrorCode==ManagementStatus.Timedout)return -1;}catch(UnauthorizedAccessException){}catch(System.Runtime.InteropServices.COMException){}
+-        return 0;
++        }catch(ManagementException e){return e.ErrorCode==ManagementStatus.Timedout?-1:-2;}
++        catch(UnauthorizedAccessException){return -2;}
++        catch(System.Runtime.InteropServices.COMException){return -2;}
+     }
+     ProcessStartInfo ProjectStart(string exe,string dir,string link){
+         var info=StartInfo(exe,dir,true,Software);
+@@ -87,8 +82,9 @@ public partial class Manager {
+         var exe=DesktopExe();
+         try{return Process.Start(ProjectStart(exe,dir,link));}
+         catch(System.ComponentModel.Win32Exception){
+-            if(!exe.EndsWith("chatgpt-desktop.exe",StringComparison.OrdinalIgnoreCase))throw;
+-            return Process.Start(ProjectStart(DesktopExe(false),dir,link));
++            var alias=Path.Combine(local,"Microsoft","WindowsApps","chatgpt-desktop.exe");
++            if(String.Equals(exe,alias,StringComparison.OrdinalIgnoreCase)||!File.Exists(alias))throw;
++            return Process.Start(ProjectStart(alias,dir,link));
+         }
+     }
+     delegate bool Visitor(IntPtr h,IntPtr data);
+@@ -160,25 +156,22 @@ public partial class Manager {
+         return OwnedBy(h,pid)&&SendMessageTimeout(h,0,IntPtr.Zero,IntPtr.Zero,0x22,700,out result)!=IntPtr.Zero;
+     }
+     static bool MatchesProfile(string command,string dir){
+-        if(String.IsNullOrEmpty(command)||command.Contains("--type="))return false;
++        if(String.IsNullOrWhiteSpace(command)||command.IndexOf("--type=",StringComparison.OrdinalIgnoreCase)>=0)return false;
++        var flags=System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant;
++        if(System.Text.RegularExpressions.Regex.Matches(command,@"(?:^|\s)""?--user-data-dir(?:=|\s)",flags).Count!=1)return false;
+         string path=Path.Combine(dir,"desktop");
+         return System.Text.RegularExpressions.Regex.IsMatch(command,
+-            @"(?:^|\s)""?--user-data-dir=""?"+System.Text.RegularExpressions.Regex.Escape(path)+@"""?(?:\s|$)",
+-            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
++            @"(?:^|\s)""?--user-data-dir(?:=|\s+)""?"+System.Text.RegularExpressions.Regex.Escape(path)+@"\\?""?(?:\s|$)",flags);
++    }
++    static bool ConfirmProfile(int pid,long started,string dir){
++        var window=Inspect(pid);
++        if(window==null||window.Started!=started)return false;
++        ReadWindowCommand(window);
++        return MatchesProfile(window.Command,dir)&&window.Same(Inspect(pid))&&HasWindow(pid);
+     }
+     static bool Verified(Account a,int target){
+-        if(a.DesktopPid<=0||target<=0||a.DesktopPid==target||a.ProcessTicks<=0)return false;
+-        using(var p=Process.GetProcessById(a.DesktopPid)){
+-            if(p.ProcessName!="ChatGPT"||p.StartTime.ToUniversalTime().Ticks!=a.ProcessTicks)return false;
+-            using(var query=new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId="+a.DesktopPid)){
+-                query.Options.Timeout=TimeSpan.FromSeconds(2);
+-                using(var result=query.Get()){
+-                    foreach(ManagementObject obj in result)
+-                        if(MatchesProfile(obj["CommandLine"] as string,Profile(a))&&!p.HasExited)return true;
+-                }
+-            }
+-        }
+-        return false;
++        return a.DesktopPid>0&&target>0&&a.DesktopPid!=target&&a.ProcessTicks>0&&
++            ConfirmProfile(a.DesktopPid,a.ProcessTicks,Profile(a));
+     }
+     static List<IntPtr> ProfileWindows(int pid){
+         var handles=new List<IntPtr>();
+@@ -239,37 +232,33 @@ public partial class Manager {
+             string link=project==null||missing?null:ProjectLink(project);
+             if(missing&&continueProject){failure=SwitchIssue.Folder;throw new IOException();}
+             string dir=Profile(a);
+-            int pid=await LookupProfile(dir,a);
+-            if(pid<0){failure=SwitchIssue.Lookup;throw new TimeoutException();}
++            int pid=await LookupProfile(dir);
++            if(pid<0){failure=pid==-1?SwitchIssue.Lookup:SwitchIssue.WrongProfile;throw new IOException();}
+             if(ChangedFocus(origin,pid)){failure=SwitchIssue.Focus;throw new OperationCanceledException();}
+             if(!accounts.Contains(a)||editing)return;
+             bool existing=HasWindow(pid);
+             if(!existing){
+                 notice.Text=Lang.Get("Открываем «")+CardName(a)+"»…";
+-                using(var proc=Launch(dir,link)){
+-                    linkSent=link!=null;sentProject=project;
+-                    for(int i=0;i<40;i++){
+-                        await Task.Delay(250);
+-                        if(pid<=0&&!proc.HasExited&&proc.ProcessName=="ChatGPT"&&
+-                            Directory.EnumerateFileSystemEntries(Path.Combine(dir,"desktop")).Any())pid=proc.Id;
+-                        if((i%6==0&&!HasWindow(pid))||ChangedFocus(origin,pid)){
+-                            int found=await LookupProfile(dir,a);
+-                            if(found<0){failure=SwitchIssue.Lookup;throw new TimeoutException();}
+-                            if(found>0)pid=found;
++                // A launcher can return a relay PID. Do not send project data until the target is verified.
++                using(var launcher=Launch(dir,null)){
++                    for(int i=0;i<24&&timer.ElapsedMilliseconds<12000;i++){
++                        await Task.Delay(450);
++                        pid=await LookupProfile(dir);
++                        if(pid<0){failure=pid==-1?SwitchIssue.Lookup:SwitchIssue.WrongProfile;throw new IOException();}
++                        if(HasWindow(pid))break;
++                        if(ChangedFocus(origin,pid)&&i>=2){
++                            failure=SwitchIssue.WrongProfile;throw new OperationCanceledException();
+                         }
+-                        if(ChangedFocus(origin,pid)){failure=SwitchIssue.Focus;throw new OperationCanceledException();}
+-                        if(FindWindowFor(pid,false)!=IntPtr.Zero)break;
+-                        if(timer.ElapsedMilliseconds>12000)break;
+                     }
+                 }
+             }
+             failure=SwitchIssue.Missing;
+             var handle=FindWindowFor(pid,false);
+             if(handle==IntPtr.Zero)throw new IOException();
+-            using(var process=Process.GetProcessById(pid)){
+-                // Keep a verified launch hint for retry, even if Windows denies foreground activation.
+-                a.DesktopPid=pid;a.ProcessTicks=process.StartTime.ToUniversalTime().Ticks;
+-            }
++            failure=SwitchIssue.WrongProfile;
++            var bound=Inspect(pid);
++            if(bound==null||!await Task.Run(()=>ConfirmProfile(pid,bound.Started,dir)))throw new IOException();
++            if(ChangedFocus(origin,pid)){failure=SwitchIssue.Focus;throw new OperationCanceledException();}
+             failure=SwitchIssue.Focus;
+             if(!await Reveal(pid,false)){
+                 if(OwnedBy(handle,pid))FlashWindow(handle,true);
+@@ -280,7 +269,7 @@ public partial class Manager {
+             failure=await WaitForReady(pid);
+             if(failure!=SwitchIssue.None)throw new OperationCanceledException();
+             if(existing&&repeat){linkSent=true;sentProject=project;}
+-            if(existing&&link!=null&&!repeat){
++            if(link!=null&&(!existing||!repeat)){
+                 failure=SwitchIssue.Project;
+                 using(var relay=Launch(dir,link)){
+                     await Task.Delay(350);
+@@ -291,20 +280,23 @@ public partial class Manager {
+                 if(failure!=SwitchIssue.None)throw new OperationCanceledException();
+             }
+             if(!accounts.Contains(a))return;
+-            failure=SwitchIssue.Missing;
+-            using(var running=Process.GetProcessById(pid)){
+-                if(running.StartTime.ToUniversalTime().Ticks!=a.ProcessTicks)throw new IOException();
+-                failure=SwitchIssue.Focus;
+-                if(!Focused(pid))throw new OperationCanceledException();
++            failure=SwitchIssue.WrongProfile;
++            if(!await Task.Run(()=>ConfirmProfile(pid,bound.Started,dir)))throw new IOException();
++            failure=SwitchIssue.Focus;
++            if(!Focused(pid))throw new OperationCanceledException();
++            foreach(var other in accounts.Where(x=>x!=a&&x.DesktopPid==pid)){
++                other.DesktopPid=0;other.ProcessTicks=0;
+             }
++            a.DesktopPid=pid;a.ProcessTicks=bound.Started;
+             external=null;
+-            observed=new DesktopWindow{Pid=pid,Started=a.ProcessTicks};
++            observed=bound;
+             a.MissedChecks=0;
+             a.Desktop=true;active=a.Id;a.Opened=DateTime.Now;
+             failure=SwitchIssue.Save;
+             Save();Draw();
+-            int left=continueProject||missing?0:await ClosePreviousWindows(a,pid,automatic);
++            int left=continueProject||missing||SharedLogin(a)?0:await ClosePreviousWindows(a,pid,automatic);
+             Record(automatic?Lang.Get("Автопереход"):Lang.Get("Открытие"),a,left==0?Lang.Get("Готово"):Lang.Get("Остались окна"));
++            if(SharedLogin(a)){notice.Text=Lang.Get("Одинаковый вход в нескольких профилях");return;}
+             if(left>0){notice.Text=Lang.Get("Профиль открыт. Не удалось закрыть других окон: ")+left;return;}
+             if(missing){notice.Text=Lang.Get("Профиль открыт, папка недоступна. Другие окна сохранены.");return;}
+             notice.Text=link==null?Lang.Get("Открыт профиль «")+CardName(a)+"»":Lang.Get("Проверьте папку в Codex · ")+(Private?Lang.Get("Проекты"):ProjectName(project));
+@@ -521,6 +513,8 @@ public partial class Manager {
+         Check(!MatchesProfile("ChatGPT.exe --user-data-dir=C:\\dir\\desktop2",@"C:\dir"));
+         Check(!MatchesProfile("ChatGPT.exe --type=renderer --user-data-dir=C:\\dir\\desktop",@"C:\dir"));
+         Check(!Verified(new Account{DesktopPid=1,ProcessTicks=1},1));
++        Check(!MatchesProfile("ChatGPT.exe --user-data-dir=C:\\dir\\desktop --user-data-dir=C:\\other\\desktop",@"C:\dir"));
++        Check(MatchesProfile("ChatGPT.exe --user-data-dir \"C:\\My dir\\desktop\"",@"C:\My dir"));
+         TestSwitching();TestSwitchingFailures();
+         var d=Path.Combine(root,"probe");
+         var info=StartInfo("chatgpt-desktop.exe",d,true);
+diff --git a/Detection.cs b/Detection.cs
+index be6e789..aa1779d 100644
+--- a/Detection.cs
++++ b/Detection.cs
+@@ -15,9 +15,6 @@ public partial class Manager {
+         public bool Same(DesktopWindow other){
+             return other!=null&&Pid==other.Pid&&Started==other.Started;
+         }
+-        public bool Matches(Account a){
+-            return a.Desktop&&a.DesktopPid==Pid&&a.ProcessTicks==Started;
+-        }
+     }
+     DesktopWindow observed;
+     Account external;
+@@ -53,7 +50,12 @@ public partial class Manager {
+             return IsIconic(h);
+         },IntPtr.Zero);
+         if(testPid!=0||selected==null)return selected;
+-        if(selected.Same(previous))return previous;
++        if(selected.Same(previous)&&!String.IsNullOrWhiteSpace(previous.Command))return previous;
++        ReadWindowCommand(selected);
++        if(selected.Same(previous)&&selected.Command==previous.Command)return previous;
++        return selected;
++    }
++    static void ReadWindowCommand(DesktopWindow selected){
+         try{
+             using(var query=new ManagementObjectSearcher("SELECT CommandLine FROM Win32_Process WHERE ProcessId="+selected.Pid))
+             {
+@@ -63,11 +65,16 @@ public partial class Manager {
+                 }
+             }
+         }catch(ManagementException){}catch(UnauthorizedAccessException){}catch(System.Runtime.InteropServices.COMException){}
+-        return selected;
+     }
+     Account ManagedWindow(DesktopWindow window){
+-        return accounts.FirstOrDefault(window.Matches) ??
+-            accounts.FirstOrDefault(a=>a.Desktop&&MatchesProfile(window.Command,Profile(a)));
++        return accounts.FirstOrDefault(a=>a.Desktop&&MatchesProfile(window.Command,Profile(a)));
++    }
++    static bool SameLogin(Account a,Account b){
++        return b!=null&&a.Id!=b.Id&&!String.IsNullOrWhiteSpace(a.Email)&&
++            String.Equals(b.Email,a.Email,StringComparison.OrdinalIgnoreCase)&&b.DetectedPlan==a.DetectedPlan;
++    }
++    bool SharedLogin(Account a){
++        return a!=external&&accounts.Any(x=>SameLogin(a,x));
+     }
+     Account ExternalMatch(){
+         if(external==null||String.IsNullOrWhiteSpace(external.Email))return null;
+@@ -95,7 +102,7 @@ public partial class Manager {
+         if(external==null||refreshingExternal||launching||editing)return;
+         var window=observed;
+         var card=external;
+-        if(window.Command!=null&&window.Command.IndexOf("--user-data-dir",StringComparison.OrdinalIgnoreCase)>=0){
++        if(String.IsNullOrWhiteSpace(window.Command)||window.Command.IndexOf("--user-data-dir",StringComparison.OrdinalIgnoreCase)>=0){
+             lastExternalRead=DateTime.UtcNow;
+             card.Login="Нестандартный профиль · аккаунт не определён";
+             Draw();return;
+@@ -240,10 +247,12 @@ public partial class Manager {
+     void TestDetection(){
+         var a=accounts[0];var b=accounts[1];
+         a.DesktopPid=42;a.ProcessTicks=123;
+-        SelectWindow(new DesktopWindow{Pid=42,Started=123});
++        SelectWindow(new DesktopWindow{Pid=42,Started=123,Command="ChatGPT.exe --user-data-dir=\""+Profile(a)+"\\desktop\""});
+         Check(active==a.Id&&external==null);
+-        SelectWindow(new DesktopWindow{Pid=43,Started=124,Command="ChatGPT.exe --user-data-dir=\""+Profile(b)+"\\desktop\""});
++        SelectWindow(new DesktopWindow{Pid=42,Started=123,Command="ChatGPT.exe --user-data-dir=\""+Profile(b)+"\\desktop\""});
+         Check(active==b.Id&&external==null);
++        SelectWindow(new DesktopWindow{Pid=42,Started=123,Command="ChatGPT.exe"});
++        Check(external!=null&&active!=a.Id);
+         SelectWindow(new DesktopWindow{Pid=42,Started=456});
+         Check(external!=null&&active==external.Id&&DisplayAccounts().Count()==3);
+         var first=new Result{account=new Identity{type="chatgpt",email="alex@example.org",planType="plus"}};
+@@ -253,7 +262,7 @@ public partial class Manager {
+         Draw();
+         ApplyResult(external,first);SyncExternal();
+         Check(active==a.Id&&a.ProcessTicks==123&&Candidate(new HashSet<string>{a.Id,b.Id})==null);
+-        ApplyResult(b,first);SyncExternal();Check(active==external.Id);
++        ApplyResult(b,first);SyncExternal();Check(active==external.Id&&SharedLogin(b));
+         b.DetectedPlan="Business";SyncExternal();Check(active==a.Id);
+         ApplyResult(external,null);SyncExternal();Check(active==external.Id);
+         Save();Check(!System.IO.File.ReadAllText(file).Contains("@example.org")&&new Manager().accounts.Count==2);
+diff --git a/Language.cs b/Language.cs
+index 4e4c237..9330243 100644
+--- a/Language.cs
++++ b/Language.cs
+@@ -76,6 +76,9 @@ internal static class Lang {
+         {"Отменить и поставить на паузу на 15 минут","Cancel and pause for 15 minutes"},
+         {"Автопереход через 10 секунд","Switching in 10 seconds"},
+         {"Автопереход на паузе","Auto-switch paused"},
++        {"Одинаковый вход в нескольких профилях","Same sign-in in multiple profiles"},
++        {"Совпадают почта и тариф. Проверьте вход в ChatGPT.","Email and plan match another profile. Check your ChatGPT sign-in."},
++        {"Не удалось подтвердить профиль окна. Проверьте, что ChatGPT и менеджер запущены с одинаковыми правами.","Cannot verify this window's profile. Check that ChatGPT and GPT Manager run with the same privileges."},
+         {"Повторить","Retry"},
+         {"Автопереход приостановлен. Закройте сообщение, чтобы возобновить.","Automatic switching paused. Dismiss this message to resume."},
+         {"Поиск окна занял слишком много времени. Повторите проверку.","Window lookup timed out. Try again."},
+diff --git a/Manager.cs b/Manager.cs
+index 507264e..80ba019 100644
+--- a/Manager.cs
++++ b/Manager.cs
+@@ -91,7 +91,8 @@ public partial class Manager:Window {
+   if(prev!=null)Open(prev);else notice.Text=Lang.Get("Сначала откройте два разных профиля");
+  }
+  Account Next(string exclude=null){
+-  return Choose(accounts.Where(a=>a.Id!=(exclude??active)&&!a.Unresponsive&&a.Login!="Нужен вход"&&a.Remaining!=-2));
++  var current=accounts.FirstOrDefault(x=>x.Id==active);
++  return Choose(accounts.Where(a=>!SameLogin(a,current)&&a.Id!=(exclude??active)&&!a.Unresponsive&&a.Login!="Нужен вход"&&a.Remaining!=-2));
+  }
+  void Switch(){
+   var a=Next();if(a!=null)Open(a);else{WindowState=WindowState.Normal;Activate();MessageBox.Show(this,Lang.Get("Добавьте другой аккаунт или обновите остатки."),"GPT Manager");}
+diff --git a/README.md b/README.md
+index 265f585..a8ded92 100644
+--- a/README.md
++++ b/README.md
+@@ -117,6 +117,8 @@ English quick start · Install GPT-Manager-Setup-x64.exe or extract GPT-Manager-
+ 
+ ## Если ChatGPT зависает или не открывается
+ 
++Если разные карточки открывают один аккаунт, обновите лимиты. При совпадении почты и тарифа проверьте аккаунт и рабочее пространство в самом ChatGPT. Для исправления входа откройте нужную карточку вручную. Если менеджер не может подтвердить папку профиля, запустите обе программы с обычными правами. Папки профилей удалять не нужно.
++
+ На вкладке «Аккаунты» менеджер показывает причину сбоя. Нажмите «Повторить», чтобы снова найти окно выбранного профиля. Если окно уже открыто, менеджер попробует вернуть его на передний план. Автопереход приостановлен до закрытия сообщения или нового ручного перехода.
+ 
+ Кнопка «Скопировать диагностику» рядом с ошибкой копирует версию, режим перехода, код причины и длительность в миллисекундах. Этот текст можно приложить к сообщению об ошибке.
+diff --git a/README.txt b/README.txt
+index 9dfc726..e596d4c 100644
+--- a/README.txt
++++ b/README.txt
+@@ -115,6 +115,8 @@ English quick start · Install GPT-Manager-Setup-x64.exe or extract GPT-Manager-
+ 
+ Если ChatGPT зависает или не открывается
+ 
++Если разные карточки открывают один аккаунт, обновите лимиты. При совпадении почты и тарифа проверьте аккаунт и рабочее пространство в самом ChatGPT. Для исправления входа откройте нужную карточку вручную. Если менеджер не может подтвердить папку профиля, запустите обе программы с обычными правами. Папки профилей удалять не нужно.
++
+ На вкладке «Аккаунты» менеджер показывает причину сбоя. Нажмите «Повторить», чтобы снова найти окно выбранного профиля. Если окно уже открыто, менеджер попробует вернуть его на передний план. Автопереход приостановлен до закрытия сообщения или нового ручного перехода.
+ 
+ Кнопка «Скопировать диагностику» рядом с ошибкой копирует версию, режим перехода, код причины и длительность в миллисекундах. Этот текст можно приложить к сообщению об ошибке.
+diff --git a/RELEASE.en.md b/RELEASE.en.md
+index a423975..43fe37b 100644
+--- a/RELEASE.en.md
++++ b/RELEASE.en.md
+@@ -1,4 +1,9 @@
+-﻿## What's new in version 3.5.0
++﻿## What's new in version 3.5.1
++
++- The manager verifies the running ChatGPT profile directory before activation and after launch. A saved process ID alone no longer selects a window.
++- Profiles with matching emails and plans show a warning. Automatic switching skips duplicates of the current sign-in. Direct selection remains available.
++
++## What's new in version 3.5.0
+ 
+ - Capture progress, current state, next steps and checks. Existing free-form notes are preserved.
+ - Compare revisions and restore one in the editor. Closing saves the draft. Cancel discards edits.
+diff --git a/RELEASE.md b/RELEASE.md
+index bd00e57..4f0a0f5 100644
+--- a/RELEASE.md
++++ b/RELEASE.md
+@@ -2,6 +2,11 @@
+ 
+ Для новой установки скачайте **GPT-Manager-Setup-x64.exe**. Потребуются Windows 10/11 x64, .NET Framework 4.8 и ChatGPT для Windows с Codex. Приложение и установщик не подписаны. Для переносимого режима выберите **GPT-Manager-Windows-x64.zip**. Если уже используете переносимую версию, обновитесь из приложения или замените GptManager.exe в прежней папке после закрытия менеджера. Сохраните Data.
+ 
++## Что нового в версии 3.5.1
++
++- При выборе карточки менеджер проверяет папку профиля у процесса ChatGPT перед активацией и после запуска. Старый номер процесса больше не определяет выбор окна.
++- При совпадении почты и тарифа на нескольких карточках появится предупреждение. Автопереход пропускает дубликаты текущего входа. Прямой выбор карточки остаётся доступен.
++
+ ## Что нового в версии 3.5.0
+ 
+ - Запишите результат, точку остановки, следующий шаг и проверки. Свободный текст старых заметок сохраняется.
+diff --git a/ROADMAP.md b/ROADMAP.md
+index d948eb6..a1a5837 100644
+--- a/ROADMAP.md
++++ b/ROADMAP.md
+@@ -51,6 +51,12 @@
+ 
+ Проверки 3.2–3.5 на временных данных прошли для переноса в чистую папку, отката при ошибке записи, отклонения повреждённой копии, расчёта кандидата, отмены отсчёта, навигации с клавиатуры по 30 профилям, сохранения порядка и восстановления заметки. Сводка Git проверена на репозитории проекта. Переключение реальных аккаунтов и перенос на физически другой ПК не проверялись.
+ 
++### 3.5.1 — проверка выбранного окна
++
++- [x] Сверять путь к профилю процесса при выборе окна и по завершении запуска. Игнорировать старые привязки PID.
++- [x] Предупреждать о совпадении почты и тарифа, оставлять ручной выбор доступным.
++- [ ] Проверить переход A → B → A в Windows на реальных аккаунтах.
++
+ ### 3.6.0 — продолжение работы в нужной папке
+ 
+ - [ ] Запоминать последний выбранный проект и предлагать предпочтительные профили для него. Показывать папку и целевой аккаунт до перехода.
+diff --git a/Rules.cs b/Rules.cs
+index 842b033..5304ce1 100644
+--- a/Rules.cs
++++ b/Rules.cs
+@@ -19,6 +19,7 @@ public partial class Manager {
+     }
+     string WhySkip(Account a,HashSet<string> fresh){
+         if(a.Id==active)return Lang.Get("Текущий профиль");
++        if(SameLogin(a,accounts.FirstOrDefault(x=>x.Id==active)))return Lang.Get("Одинаковый вход в нескольких профилях");
+         if(a.SkipAuto)return Lang.Get("Только вручную");
+         if(a.MissedChecks>0)return Lang.Get("Окно не отвечает");
+         if(!fresh.Contains(a.Id)||!a.Limits.Any(q=>q.Automatic))return Lang.Get("Нет свежих данных");
+@@ -68,7 +69,7 @@ public partial class Manager {
+             }
+         };
+         foreach(var a in accounts){
+-            var sample=new Account{Id=a.Id,Name=a.Name,Priority=a.Priority,SkipAuto=a.SkipAuto,LeaveAt=a.LeaveAt,
++            var sample=new Account{Id=a.Id,Name=a.Name,Email=a.Email,DetectedPlan=a.DetectedPlan,Priority=a.Priority,SkipAuto=a.SkipAuto,LeaveAt=a.LeaveAt,
+                 EnterAt=a.EnterAt,Opened=a.Opened,MissedChecks=a.MissedChecks,Limits=a.Limits.ToList()};
+             simulate.Add(sample);
+             var reason=Hint("");reasons.Add(reason);
+diff --git a/Switching.cs b/Switching.cs
+index f84a207..1257af2 100644
+--- a/Switching.cs
++++ b/Switching.cs
+@@ -5,7 +5,7 @@ using System.Windows;
+ using System.Windows.Controls;
+ 
+ public partial class Manager {
+-    enum SwitchIssue { None, Start, Lookup, Missing, Focus, Timeout, Project, Folder, Save }
++    enum SwitchIssue { None, Start, Lookup, Missing, Focus, Timeout, Project, Folder, Save, WrongProfile }
+     Account failedProfile;
+     SwitchIssue switchIssue;
+     bool retryProject;
+@@ -16,6 +16,7 @@ public partial class Manager {
+     string diagnostic;
+     static string Reason(SwitchIssue issue){
+         switch(issue){
++            case SwitchIssue.WrongProfile:return Lang.Get("Не удалось подтвердить профиль окна. Проверьте, что ChatGPT и менеджер запущены с одинаковыми правами.");
+             case SwitchIssue.Lookup:return Lang.Get("Поиск окна занял слишком много времени. Повторите проверку.");
+             case SwitchIssue.Missing:return Lang.Get("Окно не найдено. Проверьте, запущен ли ChatGPT в трее.");
+             case SwitchIssue.Focus:return Lang.Get("Фокус изменился. Выберите окно ChatGPT или повторите переход.");
+@@ -86,8 +87,8 @@ public partial class Manager {
+         }
+         return SwitchIssue.Timeout;
+     }
+-    static async Task<int> LookupProfile(string dir,Account a){
+-        var lookup=Task.Run(()=>Instance(dir,a));
++    static async Task<int> LookupProfile(string dir){
++        var lookup=Task.Run(()=>Instance(dir));
+         if(await Task.WhenAny(lookup,Task.Delay(3000))!=lookup)return -1;
+         return await lookup;
+     }
+diff --git a/VERSION b/VERSION
+index 1545d96..d5c0c99 100644
+--- a/VERSION
++++ b/VERSION
+@@ -1 +1 @@
+-3.5.0
++3.5.1

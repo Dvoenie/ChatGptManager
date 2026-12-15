@@ -57,6 +57,7 @@ public partial class Manager {
     }
     static string Balance(Quota q){return q.Value<0?"—":q.Value+"%";}
     string ShortStatus(Account a){
+        if(SharedLogin(a))return Lang.Get("Одинаковый вход в нескольких профилях");
         if(a.Unresponsive)return Lang.Get("Окно не отвечает");
         if(a==external)return Lang.Get("Вне менеджера");
         if(a.Login=="Ошибка связи")return Lang.Get("Данные могут устареть");

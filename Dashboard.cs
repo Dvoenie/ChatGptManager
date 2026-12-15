@@ -287,6 +287,7 @@ public partial class Manager {
         if(a.Unresponsive)body.Children.Add(Gap(T(Lang.Get("Окно не отвечает"),13,red,true),0,10));
         if(!outside&&(a.KeepOpen||a.SkipAuto))
             body.Children.Add(Gap(T(a.KeepOpen?(a.SkipAuto?Lang.Get("Защищён · Только вручную"):Lang.Get("Защищён от закрытия")):Lang.Get("Только вручную"),13,gold,true),0,10));
+        if(SharedLogin(a))body.Children.Add(Gap(Hint(Lang.Get("Совпадают почта и тариф. Проверьте вход в ChatGPT.")),0,10));
         if(a.Desktop&&a.Login!="Вход выполнен"&&a.Login!="Не проверен")
             body.Children.Add(Gap(Paragraph(Lang.Get(a.Login)+(a.Login=="Ошибка связи"?Lang.Get(" · Данные могут устареть"):"")),0,10));
         if(!outside&&a.Limits.Count==0){

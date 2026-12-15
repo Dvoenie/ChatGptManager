@@ -91,7 +91,8 @@ public partial class Manager:Window {
   if(prev!=null)Open(prev);else notice.Text=Lang.Get("Сначала откройте два разных профиля");
  }
  Account Next(string exclude=null){
-  return Choose(accounts.Where(a=>a.Id!=(exclude??active)&&!a.Unresponsive&&a.Login!="Нужен вход"&&a.Remaining!=-2));
+  var current=accounts.FirstOrDefault(x=>x.Id==active);
+  return Choose(accounts.Where(a=>!SameLogin(a,current)&&a.Id!=(exclude??active)&&!a.Unresponsive&&a.Login!="Нужен вход"&&a.Remaining!=-2));
  }
  void Switch(){
   var a=Next();if(a!=null)Open(a);else{WindowState=WindowState.Normal;Activate();MessageBox.Show(this,Lang.Get("Добавьте другой аккаунт или обновите остатки."),"GPT Manager");}

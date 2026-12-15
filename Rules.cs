@@ -19,6 +19,7 @@ public partial class Manager {
     }
     string WhySkip(Account a,HashSet<string> fresh){
         if(a.Id==active)return Lang.Get("Текущий профиль");
+        if(SameLogin(a,accounts.FirstOrDefault(x=>x.Id==active)))return Lang.Get("Одинаковый вход в нескольких профилях");
         if(a.SkipAuto)return Lang.Get("Только вручную");
         if(a.MissedChecks>0)return Lang.Get("Окно не отвечает");
         if(!fresh.Contains(a.Id)||!a.Limits.Any(q=>q.Automatic))return Lang.Get("Нет свежих данных");
@@ -68,7 +69,7 @@ public partial class Manager {
             }
         };
         foreach(var a in accounts){
-            var sample=new Account{Id=a.Id,Name=a.Name,Priority=a.Priority,SkipAuto=a.SkipAuto,LeaveAt=a.LeaveAt,
+            var sample=new Account{Id=a.Id,Name=a.Name,Email=a.Email,DetectedPlan=a.DetectedPlan,Priority=a.Priority,SkipAuto=a.SkipAuto,LeaveAt=a.LeaveAt,
                 EnterAt=a.EnterAt,Opened=a.Opened,MissedChecks=a.MissedChecks,Limits=a.Limits.ToList()};
             simulate.Add(sample);
             var reason=Hint("");reasons.Add(reason);
