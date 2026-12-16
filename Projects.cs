@@ -81,8 +81,10 @@ public partial class Manager {
     }
     static string Draft(Project p,bool inline){
         string text=Lang.Get("Продолжим работу с проектом ")+p.Folder+Lang.Get(". Сверь текущее состояние файлов с инструкциями AGENTS.md, если они есть. Если это Git-репозиторий, проверь изменения через git status и git diff.");
-        if(!File.Exists(NoteFile(p))||new FileInfo(NoteFile(p)).Length==0)return text+Lang.Get(" Уточни следующий шаг.");
-        return text+(inline?Lang.Get("\n\nКонтекст работы:\n")+Note(p):Lang.Get(" Прочитай мою заметку о ходе работы из файла ")+NoteFile(p)+Lang.Get(". Если файл недоступен, попроси меня вставить заметку."));
+        bool note=File.Exists(NoteFile(p))&&new FileInfo(NoteFile(p)).Length>0;
+        if(note)text+=inline?Lang.Get("\n\nКонтекст работы:\n")+Note(p):Lang.Get(" Прочитай мою заметку о ходе работы из файла ")+NoteFile(p)+Lang.Get(". Если файл недоступен, попроси меня вставить заметку.");
+        if(MemoryEnabled(p))return text+"\n\n"+MemoryPrompt(p,inline);
+        return note?text:text+Lang.Get(" Уточни следующий шаг.");
     }
     static string ProjectLink(Project p){
         if(!Directory.Exists(p.Folder))throw new IOException(Lang.Get("Папка проекта недоступна. Выберите другую папку или отключите общий проект."));
@@ -123,6 +125,7 @@ public partial class Manager {
         var off=Btn(Lang.Get("Отключить"),()=>{StoreProjects(projects.Items,"");Draw();});
         off.IsEnabled=SelectedProject!=null;
         rows.Children.Add(Gap(Row(T(SelectedProject==null?Lang.Get("Отключено"):Lang.Get("Выбрана одна папка"),13,muted),off,add),0,16,0,8));
+        if(SelectedProject!=null)MemorySettings(SelectedProject);
         foreach(var p in projects.Items){
             bool current=p==SelectedProject;
             var choose=Btn(current?Lang.Get("Выбран"):Lang.Get("Выбрать"),()=>{StoreProjects(projects.Items,p.Id);Draw();},false,current?gold:soft,current?tick:null);
@@ -148,6 +151,7 @@ public partial class Manager {
         string link=ProjectLink(p);
         Check(link.Contains(Uri.EscapeDataString(dir))&&!Uri.UnescapeDataString(link).Contains("вторая"));
         Check(!Directory.EnumerateFileSystemEntries(dir).Any());
+        TestMemory(p);
         app.ShowProjects();app.StoreProjects(app.projects.Items,"");Check(new Manager().SelectedProject==null);
         var start=app.ProjectStart("ChatGPT.exe",Path.Combine(root,"isolated"),link);
         Check(start.Arguments.EndsWith("\""+link+"\"")&&start.EnvironmentVariables["CODEX_HOME"]==Path.Combine(root,"isolated","codex"));

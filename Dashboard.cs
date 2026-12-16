@@ -428,6 +428,7 @@ public partial class Manager {
         Check(BalanceGroup(new Account())==3);
         PreviewAppearance();
         PreviewUsage(accounts[0]);
+        SetMemory(SelectedProject,true);
         page=1;
         for(section=0;section<settingNames.Length;section++){
             Draw();Capture("settings-"+section,1000,620);Capture("settings-small-"+section,780,510);

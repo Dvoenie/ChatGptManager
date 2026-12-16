@@ -1,4 +1,8 @@
-﻿## What's new in version 3.5.1
+﻿## What's new in version 3.6.0
+
+- Shared projects now support an optional Basic Memory note. When switching profiles, the manager keeps the previous window open and asks Codex to read and update the checkpoint in the new draft.
+
+## What's new in version 3.5.1
 
 - The manager verifies the running ChatGPT profile directory before activation and after launch. A saved process ID alone no longer selects a window.
 - Profiles with matching emails and plans show a warning. Automatic switching skips duplicates of the current sign-in. Direct selection remains available.

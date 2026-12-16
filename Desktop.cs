@@ -305,7 +305,7 @@ public partial class Manager {
             a.Desktop=true;active=a.Id;a.Opened=DateTime.Now;
             failure=SwitchIssue.Save;
             Save();Draw();
-            int left=continueProject||missing||SharedLogin(a)?0:await ClosePreviousWindows(a,pid,automatic);
+            int left=continueProject||missing||(project!=null&&MemoryEnabled(project))||SharedLogin(a)?0:await ClosePreviousWindows(a,pid,automatic);
             Record(automatic?Lang.Get("Автопереход"):Lang.Get("Открытие"),a,left==0?Lang.Get("Готово"):Lang.Get("Остались окна"));
             if(SharedLogin(a)){notice.Text=Lang.Get("Одинаковый вход в нескольких профилях");return;}
             if(left>0){notice.Text=Lang.Get("Профиль открыт. Не удалось закрыть других окон: ")+left;return;}
